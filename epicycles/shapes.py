@@ -449,8 +449,17 @@ def _saved(file: str) -> np.ndarray:
     return np.asarray(json.loads((DATA / file).read_text())["points"], dtype=float)
 
 
-def lars_santa():
-    return _saved("drawings/lars_santa.json")
+def sleigh():
+    """Santa's sleigh and two reindeer, traced from a one-line drawing."""
+    return _saved("drawings/sleigh.json")
+
+
+def snowman_and_tree():
+    return _saved("drawings/snowman_and_tree.json")
+
+
+def santa_face():
+    return _saved("drawings/santa_face.json")
 
 
 def j_fourier():
@@ -491,7 +500,9 @@ CHRISTMAS: dict[str, Callable[[], np.ndarray]] = {
     "Christmas stocking": stocking,
     "Present": present,
     "Merry Christmas": merry_christmas,
-    "Lars Santa": lars_santa,
+    "Sleigh and reindeer": sleigh,
+    "Snowman and tree": snowman_and_tree,
+    "Santa face": santa_face,
 }
 
 ALL = {**STANDARD, **CHRISTMAS}

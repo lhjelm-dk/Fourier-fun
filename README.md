@@ -15,7 +15,7 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 ## Features
 
 - 24 standard figures (including Denmark, Greenland, the Faroe Islands, Norway and J. Fourier) and
-  6 Christmas figures (snow, red/green/gold line, a snow burst on entry)
+  8 Christmas figures, among them a sleigh with reindeer (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path), with a preview of the extracted outline
 - Draw your own figure on a pad
@@ -39,17 +39,17 @@ requirements.txt
 epicycles/              the code
   fourier.py              resampling, smoothing, transform, reconstruction, accuracy measures
   outline.py              image -> outline (silhouette, edges); joins parts into one closed path
-  shapes.py               the 30 preset figures
+  shapes.py               the 32 preset figures
   components.py           browser animation canvas and drawing pad (custom components v2)
   gif_export.py           GIF rendering with Pillow
 data/                   outlines built by the tools (committed)
   countries/              denmark, greenland, faroe_islands, norway
-  drawings/               lars_santa, j_fourier, little_mermaid
+  drawings/               j_fourier, little_mermaid, sleigh, snowman_and_tree, santa_face
 source_images/          your pictures and SVG maps (not in git)
 tools/                  build and check scripts
   natural_earth.py        Denmark and Greenland from Natural Earth 1:10m (public domain)
   svg_map.py              Norway (ultimaps.com) and the Faroe Islands (mapsvg.com) from SVG maps
-  simplify_drawing.py     Lars Santa, J. Fourier and the Little Mermaid from line drawings
+  simplify_drawing.py     J. Fourier, the Little Mermaid and the one-line Christmas drawings
   contact_sheet.py        renders every figure to one PNG for checking
 tests/
 ```

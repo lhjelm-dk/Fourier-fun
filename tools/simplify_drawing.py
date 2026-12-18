@@ -17,7 +17,7 @@ becomes its own loop. Loose strokes (waves) and specks are dropped, and areas sm
 min_hole are filled in so tiny loops (hair curls) don't clutter the path.
 
 Run:  .venv\\Scripts\\python tools\\simplify_drawing.py <figure> [--debug]
-      figures: lars_santa, j_fourier, little_mermaid
+      figures: j_fourier, little_mermaid, sleigh, snowman_and_tree, santa_face
 """
 
 import json
@@ -36,15 +36,25 @@ FIGURES = {
         recipe="lines", src="source_images/little_mermaid_coloring.jpg", out="little_mermaid.json",
         crop_bottom=880,  # the caption below the drawing
     ),
-    "lars_santa": dict(
-        src="source_images/Lars_santa_line.jpeg", out="lars_santa.json", silhouette="flood", gap=3, blur=5,
-        holes=[(400, 380), (405, 668)], eye_open=7, min_island=600, keep_lines=None,
-    ),
     "j_fourier": dict(
         recipe="lines", src="source_images/j_fourier.jpeg", out="j_fourier.json",
         crop_bottom=620,  # head, collar and shoulders; the embroidered coat is left out
         keep_frac=0, min_speck=60, min_hole=2500,  # fill small loops (curls) so they don't clutter
         seal_bottom=True,
+    ),
+    # one-line Christmas drawings (screen captures); a dark threshold drops the grey watermark
+    "sleigh": dict(
+        recipe="lines", src="source_images/xmas_a.png", out="sleigh.json",
+        crop_right=462,  # the window border at the right of the screen capture
+        threshold=120, scale=3, keep_frac=0, min_speck=150, min_hole=600, thicken=3,
+    ),
+    "snowman_and_tree": dict(
+        recipe="lines", src="source_images/xmas_b.png", out="snowman_and_tree.json",
+        threshold=110, keep_frac=0, min_speck=150, min_hole=300,
+    ),
+    "santa_face": dict(
+        recipe="lines", src="source_images/xmas_c.png", out="santa_face.json",
+        threshold=110, keep_frac=0, min_speck=150, min_hole=300,
     ),
 }
 
@@ -57,14 +67,16 @@ def trace_lines(cfg: dict) -> tuple[np.ndarray, np.ndarray]:
     g = cv2.imread(str(ROOT / cfg["src"]), cv2.IMREAD_GRAYSCALE)
     if g is None:
         sys.exit(f"Cannot read {cfg['src']}")
-    g = g[: cfg.get("crop_bottom", g.shape[0])]
+    g = g[: cfg.get("crop_bottom", g.shape[0]), : cfg.get("crop_right", g.shape[1])]
+    if cfg.get("scale", 1) != 1:  # small screen captures: enlarge so thin lines stay connected
+        g = cv2.resize(g, None, fx=cfg["scale"], fy=cfg["scale"], interpolation=cv2.INTER_CUBIC)
     h, w = g.shape
     _, ink = cv2.threshold(g, cfg.get("threshold", 150), 255, cv2.THRESH_BINARY_INV)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(ink)
     biggest = stats[1:, cv2.CC_STAT_AREA].max()
     keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > cfg.get("keep_frac", 0.15) * biggest
             and stats[i, cv2.CC_STAT_AREA] >= cfg.get("min_speck", 0)]
-    line = cv2.dilate(np.isin(lab, keep).astype(np.uint8) * 255, disk(2))
+    line = cv2.dilate(np.isin(lab, keep).astype(np.uint8) * 255, disk(cfg.get("thicken", 2)))
     if cfg.get("seal_bottom"):
         line[h - 3 :, :] = 255  # close the figure along the crop line
     ff = line.copy()
