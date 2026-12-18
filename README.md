@@ -27,7 +27,7 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 - Smoothing slider for uploads and drawings
 - Accuracy: mean deviation, worst gap (Hausdorff), energy captured and area overlap (IoU),
   a comparison table (1–2000 circles), an accuracy-vs-circles chart and a circle-size chart
-- GIF export of one full drawing
+- GIF and MP4 export, optionally progressive (one cycle per chosen number of circles)
 - A short "How it works" explainer
 
 ## Folder layout
@@ -36,13 +36,13 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 app.py                  the Streamlit page
 run.ps1                 starts the app (creates .venv on first run)
 requirements.txt
-.streamlit/config.toml  dark theme, port 8510
+.streamlit/config.toml  dark theme
 epicycles/              the code
   fourier.py              resampling, smoothing, transform, reconstruction, accuracy measures
   outline.py              image -> outline (silhouette, edges); joins parts into one closed path
   shapes.py               the 33 preset figures
   components.py           browser animation canvas and drawing pad (custom components v2)
-  gif_export.py           GIF rendering with Pillow
+  gif_export.py           GIF (Pillow) and MP4 (H.264 via imageio-ffmpeg) export
 data/                   outlines built by the tools (committed)
   countries/              denmark, denmark_bornholm, greenland, faroe_islands, norway
   drawings/               j_fourier, little_mermaid, geologist, sleigh, snowman_and_tree, santa_face

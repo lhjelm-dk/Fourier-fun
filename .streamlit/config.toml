@@ -3,9 +3,5 @@ base = "dark"
 backgroundColor = "#0b0b0d"
 secondaryBackgroundColor = "#17171b"
 
-[server]
-headless = true
-port = 8510
-
 [browser]
 gatherUsageStats = false

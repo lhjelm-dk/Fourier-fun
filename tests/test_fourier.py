@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from epicycles import fourier, outline, shapes  # noqa: E402
-from epicycles.gif_export import gif_stages, render_gif  # noqa: E402
+from epicycles.gif_export import gif_stages, render_gif, render_mp4  # noqa: E402
 
 
 def circle(n=300, r=2.0):
@@ -82,3 +82,9 @@ def test_progressive_gif():
     data = render_gif(spec.coeffs, spec.freqs, spec.target, 20, frames=4, size=120, stages=[1, 5])
     im = Image.open(io.BytesIO(data))
     assert im.n_frames == 3 * 5  # three stages of 4 frames plus the finished drawing
+
+
+def test_mp4_renders():
+    spec = fourier.transform(fourier.prepare(shapes.ALL["Heart"]()))
+    data = render_mp4(spec.coeffs, spec.freqs, spec.target, 10, size=120, seconds=1, stages=[2])
+    assert data[4:8] == b"ftyp"

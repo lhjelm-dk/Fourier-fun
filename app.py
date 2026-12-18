@@ -13,7 +13,7 @@ import streamlit as st
 
 from epicycles import fourier, outline, shapes
 from epicycles.components import drawing_pad, epicycle_canvas
-from epicycles.gif_export import gif_stages, render_gif
+from epicycles.gif_export import gif_stages, render_gif, render_mp4
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 
@@ -72,6 +72,10 @@ def accuracy_rows(points: np.ndarray, ks: tuple[int, ...]) -> pd.DataFrame:
 def make_gif(spec: fourier.Spectrum, k: int, settings: dict) -> bytes:
     # settings is a snapshot taken during the run: this runs on another thread after it
     return render_gif(spec.coeffs, spec.freqs, spec.target, k, **settings)
+
+
+def make_mp4(spec: fourier.Spectrum, k: int, settings: dict) -> bytes:
+    return render_mp4(spec.coeffs, spec.freqs, spec.target, k, **settings)
 
 
 def store_drawing():
@@ -242,7 +246,7 @@ with st.container(horizontal=True):
                   border=True)
 
 tab_table, tab_curve, tab_spec, tab_gif = st.tabs(
-    ["Comparison table", "Accuracy vs circles", "Circle sizes", "Export GIF"]
+    ["Comparison table", "Accuracy vs circles", "Circle sizes", "Export GIF / MP4"]
 )
 
 with tab_table:
@@ -347,19 +351,29 @@ with tab_gif:
                    f"the last stage is always {k}).")
     with c2:
         seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
-                            help="Drawing time for the whole GIF, shared equally between the stages.")
+                            help="Drawing time for the whole animation, shared equally between the stages.")
     used = gif_stages(int(k), stages if gif_prog else None)
     if len(used) > 1:
         st.markdown(f"**{len(used)} stages**: " + ", ".join(str(m) for m in used)
-                    + f" circles, 600 × 600 pixels, about {seconds} seconds.")
+                    + f" circles, about {seconds} seconds.")
     else:
-        st.markdown(f"One full drawing with **{k} circles**, 600 × 600 pixels, about {seconds} seconds.")
+        st.markdown(f"One full drawing with **{k} circles**, about {seconds} seconds.")
+    st.caption("GIF: 600 × 600 pixels, plays anywhere. MP4: 720 × 720 pixels, H.264 video, much smaller and "
+               "smoother; best for LinkedIn and other social media. Many circles or a long duration can "
+               "take up to a minute to make.")
     settings = dict(order=order, show_outline=bool(show_outline), outline_alpha=opacity / 100.0,
                     show_circles=bool(show_circles), show_arrows=bool(show_arrows), christmas=christmas,
                     seconds=float(seconds), stages=used[:-1])
     safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
-    st.download_button(
-        "Download GIF", data=partial(make_gif, spec, int(k), settings),
-        file_name=f"fourier_{safe}_{k}_circles{'_progressive' if len(used) > 1 else ''}.gif", mime="image/gif",
-        icon=":material/download:", type="primary", on_click="ignore",
-    )
+    stem = f"fourier_{safe}_{k}_circles{'_progressive' if len(used) > 1 else ''}"
+    b1, b2, _ = st.columns([1, 1, 1])
+    with b1:
+        st.download_button(
+            "Download GIF", data=partial(make_gif, spec, int(k), settings), file_name=f"{stem}.gif",
+            mime="image/gif", icon=":material/gif_box:", type="primary", on_click="ignore", width="stretch",
+        )
+    with b2:
+        st.download_button(
+            "Download MP4", data=partial(make_mp4, spec, int(k), settings), file_name=f"{stem}.mp4",
+            mime="video/mp4", icon=":material/movie:", type="primary", on_click="ignore", width="stretch",
+        )
