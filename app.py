@@ -327,11 +327,24 @@ with tab_gif:
     stage_opts = [s for s in GIF_STAGE_OPTIONS if s < k]
     c1, c2 = st.columns([3, 2])
     with c1:
-        stages = st.multiselect(
+        picked = st.multiselect(
             "Circles per stage", stage_opts, default=[s for s in GIF_STAGE_DEFAULT if s < k],
-            key=f"gif_stages_{k}", disabled=not gif_prog or not stage_opts,
-            help=f"Each stage draws one full cycle; the last stage always uses your setting ({k} circles).",
+            key=f"gif_stages_{k}", disabled=not gif_prog or k <= 1, accept_new_options=True,
+            placeholder="Pick or type a number, then press Enter",
+            help=f"Pick from the list or type any number of circles and press Enter. Each stage draws one "
+                 f"full cycle; the last stage always uses your setting ({k} circles).",
         )
+    stages, skipped = [], []
+    for v in picked:
+        try:
+            n = int(float(str(v).strip()))
+        except ValueError:
+            skipped.append(str(v))
+            continue
+        (stages if 1 <= n < k else skipped).append(n if 1 <= n < k else str(v))
+    if gif_prog and skipped:
+        st.caption(f"Left out: {', '.join(map(str, skipped))} (stages must be whole numbers from 1 to {k - 1}; "
+                   f"the last stage is always {k}).")
     with c2:
         seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
                             help="Drawing time for the whole GIF, shared equally between the stages.")
