@@ -19,7 +19,10 @@ from gif_export import render_gif
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 
-TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500)
+TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000)
+# slider stops: every value up to 30, then coarser steps up to 2000
+K_OPTIONS = (list(range(1, 31)) + list(range(35, 101, 5)) + list(range(110, 301, 10))
+             + list(range(325, 1001, 25)) + list(range(1050, 2001, 50)))
 SOURCES = ["Figures", "Christmas", "Upload", "Draw"]
 SOURCE_ICONS = {
     "Figures": ":material/category:",
@@ -121,7 +124,8 @@ with st.sidebar:
                               help="Removes hand wobble before the transform (% of outline length).")
 
     st.header("Epicycles", divider="gray")
-    k = st.slider("Number of circles", 1, fourier.MAX_EPICYCLES, 20, key="k")
+    k = st.select_slider("Number of circles", K_OPTIONS, value=20, key="k",
+                         help="Up to 2000. Steps get coarser above 30 circles.")
     order = st.segmented_control(
         "Chain order", ["size", "frequency"], default="size", required=True,
         format_func=lambda o: "By size" if o == "size" else "By frequency",
@@ -152,7 +156,7 @@ st.caption("Spinning circles chained tip to tail redraw a figure. Each circle is
 with st.expander("How it works", icon=":material/school:"):
     st.markdown(
         "Walk once around the outline and write every point as a complex number "
-        "$z_n = x_n + i\\,y_n$ for $n = 0 \\dots N-1$ (here $N = 1024$). "
+        "$z_n = x_n + i\\,y_n$ for $n = 0 \\dots N-1$ (here $N = 4096$). "
         "The discrete Fourier transform turns these points into $N$ coefficients:"
     )
     st.latex(r"c_k = \frac{1}{N}\sum_{n=0}^{N-1} z_n\, e^{-2\pi i k n / N}")
@@ -205,7 +209,7 @@ if points is None:
 spec = spectrum(points)
 terms = [[int(f), round(float(c.real), 6), round(float(c.imag), 6)]
          for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES], spec.coeffs[: fourier.MAX_EPICYCLES])]
-target = points[::2].round(5).tolist()
+target = points[::2].round(5).tolist()  # 2048 points are plenty for the faint outline
 sig = f"{source}|{figure}|{hash(points.tobytes())}"
 
 # ---- the animation
@@ -265,7 +269,7 @@ with tab_table:
                "Energy and overlap: higher is better.")
 
 with tab_curve:
-    curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(500), 36)).astype(int)).tolist())
+    curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(fourier.MAX_EPICYCLES), 40)).astype(int)).tolist())
                             | {int(k)}))
     curve = accuracy_rows(points, curve_ks).rename(columns=fourier.METRIC_LABELS)
     st.echarts_chart(
@@ -273,7 +277,7 @@ with tab_curve:
             "legend": {},
             "tooltip": {"trigger": "axis", "valueFormatter": "%.2f%%"},
             "dataset": {"source": curve},
-            "xAxis": {"type": "log", "name": "Circles", "min": 1, "max": 500},
+            "xAxis": {"type": "log", "name": "Circles", "min": 1, "max": fourier.MAX_EPICYCLES},
             "yAxis": {"type": "value", "name": "%", "min": 0, "max": 100},
             "series": [
                 {"type": "line", "showSymbol": False, "encode": {"x": "Circles", "y": label},

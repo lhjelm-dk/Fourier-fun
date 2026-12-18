@@ -132,7 +132,7 @@ function frame(s, now) {
   s.last = now
   if (s.playing) {
     const adv = dt / p.cycleSeconds
-    const nsub = Math.max(1, Math.ceil(adv * 2048))
+    const nsub = Math.max(1, Math.ceil(adv * 4096))
     for (let i = 1; i <= nsub; i++) {
       let t = s.t + adv * i / nsub
       if (t >= 1) {

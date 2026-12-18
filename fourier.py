@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-N_SAMPLES = 1024  # points per outline = number of available epicycles
-MAX_EPICYCLES = 500
+N_SAMPLES = 4096  # points per outline = number of available epicycles
+MAX_EPICYCLES = 2000
 
 
 # --------------------------------------------------------------------------- outline handling
@@ -116,8 +116,9 @@ def accuracy(spec: Spectrum, k: int) -> dict[str, float]:
     target = spec.target
     recon = reconstruct(spec, k)
     diag = float(np.hypot(*np.ptp(target, axis=0)))
-    d_tr = _nearest(target, recon)
-    d_rt = _nearest(recon, target)
+    # thinned point sets keep this fast at 4096 samples (about 2 million distances each way)
+    d_tr = _nearest(target[::4], recon[::2])
+    d_rt = _nearest(recon[::4], target[::2])
     power = np.abs(spec.coeffs) ** 2
     nonzero = spec.freqs != 0
     total = power[nonzero].sum()

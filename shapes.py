@@ -159,19 +159,35 @@ def heart():
     return np.column_stack([x, y])
 
 
-def denmark():
-    d = json.loads((DATA / "denmark.json").read_text())
-    c = Canvas()
-    lat0 = np.radians(56.0)
-    rings = [np.asarray(r) for r in d["rings"].values()]
+def country(file: str) -> np.ndarray:
+    """Islands of a country (lon/lat rings) drawn in a sinusoidal (equal-area) projection
+    centred on the country, so far-north Greenland keeps its true proportions."""
+    d = json.loads((DATA / file).read_text())
+    rings = [np.asarray(r, float) for r in d["rings"].values()]
     allp = np.vstack(rings)
-    lon0, lat_top = allp[:, 0].min(), allp[:, 1].max()
-    span = max((allp[:, 0].max() - lon0) * np.cos(lat0), lat_top - allp[:, 1].min())
-    for r in rings:
-        x = 5 + 90 * (r[:, 0] - lon0) * np.cos(lat0) / span
-        y = 5 + 90 * (lat_top - r[:, 1]) / span
+    lon_c = (allp[:, 0].min() + allp[:, 0].max()) / 2
+    proj = [np.column_stack([(r[:, 0] - lon_c) * np.cos(np.radians(r[:, 1])), r[:, 1]]) for r in rings]
+    allq = np.vstack(proj)
+    lo, hi = allq.min(axis=0), allq.max(axis=0)
+    span = (hi - lo).max()
+    c = Canvas()
+    for q in proj:
+        x = 50 + 90 * (q[:, 0] - (lo[0] + hi[0]) / 2) / span
+        y = 50 - 90 * (q[:, 1] - (lo[1] + hi[1]) / 2) / span
         c.poly(np.column_stack([x, y]))
     return c.outline()
+
+
+def denmark():
+    return country("denmark.json")
+
+
+def greenland():
+    return country("greenland.json")
+
+
+def faroe_islands():
+    return country("faroe_islands.json")
 
 
 def kiwi():
@@ -383,12 +399,24 @@ def viking_ship():
 
 # --------------------------------------------------------------------------- Christmas figures
 def christmas_tree():
+    """Minimalist tree: a star, eight tiers of drooping branches with jagged tips, and a trunk
+    that flares into the ground line."""
     c = Canvas()
-    right = [(50, 14), (64, 34), (58, 34), (72, 54), (64, 54), (81, 76), (56, 76), (56, 90)]
-    c.poly(mirror(right))
-    c.poly(star_polygon(50, 12, 9, 3.8))
-    for x, y in ((64, 35), (36, 35), (72, 55), (28, 55), (81, 77), (19, 77)):
-        c.circle(x, y, 2.6)  # baubles on the branch tips
+    for i in range(8):
+        y0 = 19 + i * 8.0
+        w = 9 + i * 5.0  # half-width of the tier
+        d = 6 + i * 1.0  # how far the branch tips droop
+        right = [(50, y0), (50 + 0.45 * w, y0 + 0.28 * d), (50 + 0.8 * w, y0 + 0.62 * d),
+                 (50 + w, y0 + d), (50 + 0.74 * w, y0 + 0.8 * d), (50 + 0.8 * w, y0 + 1.02 * d),
+                 (50 + 0.5 * w, y0 + 0.78 * d), (50 + 0.52 * w, y0 + 0.98 * d),
+                 (50, y0 + 0.75 * d + 2)]
+        c.poly(right)
+        c.poly([(100 - x, y) for x, y in right])
+    c.rect(48.6, 18, 51.4, 86)  # trunk
+    c.curve([(47.5, 82), (52.5, 82), (55, 88), (61, 91.5), (50, 92.5), (39, 91.5), (45, 88)])
+    c.rect(12, 91.4, 88, 92.8)  # ground line
+    c.poly(star_polygon(50, 11, 8.5, 3.6))
+    c.rect(49.3, 17, 50.7, 20)  # the star sits on the top
     return c.outline()
 
 
@@ -432,16 +460,26 @@ def merry_christmas():
     return text_outline(["Merry", "Christmas"])
 
 
+def _saved(file: str) -> np.ndarray:
+    """An outline simplified from a picture by tools/simplify_drawing.py."""
+    return np.asarray(json.loads((DATA / file).read_text())["points"], dtype=float)
+
+
 def lars_santa():
-    """Simplified from Lars's own line drawing (see tools/build_lars_santa.py)."""
-    d = json.loads((DATA / "lars_santa.json").read_text())
-    return np.asarray(d["points"], dtype=float)
+    return _saved("lars_santa.json")
+
+
+def j_fourier():
+    """Joseph Fourier (1768-1830), who showed that any curve is a sum of rotating circles."""
+    return _saved("j_fourier.json")
 
 
 STANDARD: dict[str, Callable[[], np.ndarray]] = {
     "Star": star,
     "Heart": heart,
     "Denmark": denmark,
+    "Greenland": greenland,
+    "Faroe Islands": faroe_islands,
     "Kiwi bird": kiwi,
     "Treble clef": treble_clef,
     "Cat": cat,
@@ -459,6 +497,7 @@ STANDARD: dict[str, Callable[[], np.ndarray]] = {
     "Light bulb": light_bulb,
     "Apple": apple,
     "Viking ship": viking_ship,
+    "J. Fourier": j_fourier,
 }
 
 CHRISTMAS: dict[str, Callable[[], np.ndarray]] = {

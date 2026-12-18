@@ -14,17 +14,18 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 
 ## Features
 
-- 20 standard figures and 5 Christmas figures (snow, red/green/gold line, a snow burst on entry)
+- 23 standard figures (including Denmark, Greenland, the Faroe Islands and J. Fourier) and
+  6 Christmas figures (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path), with a preview of the extracted outline
 - Draw your own figure on a pad
-- 1–500 circles (default 20), chained by size (default) or by frequency
+- 1–2000 circles (default 20; outlines have 4096 points), chained by size (default) or by frequency
 - Progressive mode (default on): adds 1, 5, 10 or 20 circles after each full drawing
 - Drawing speed, target outline on/off with opacity (default 50%), circles, radius lines,
   and a zoom that follows the pen tip
 - Smoothing slider for uploads and drawings
 - Accuracy: mean deviation, worst gap (Hausdorff), energy captured and area overlap (IoU),
-  a comparison table (1–500 circles), an accuracy-vs-circles chart and a circle-size chart
+  a comparison table (1–2000 circles), an accuracy-vs-circles chart and a circle-size chart
 - GIF export of one full drawing
 - A short "How it works" explainer
 
@@ -35,11 +36,12 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 | `app.py` | The Streamlit page |
 | `fourier.py` | Resampling, smoothing, the transform, reconstruction, accuracy measures |
 | `outline.py` | Image → outline (silhouette, edges), joining several parts into one closed path |
-| `shapes.py` | The 25 preset figures |
+| `shapes.py` | The 29 preset figures |
 | `components.py` | Browser animation canvas and drawing pad (Streamlit custom components v2) |
 | `gif_export.py` | GIF rendering with Pillow |
 | `tools/contact_sheet.py` | Renders all presets to one PNG for checking |
-| `data/denmark.json` | Jutland, Zealand, Funen and Lolland from Natural Earth 1:10m (public domain) |
+| `tools/simplify_drawing.py` | Simplifies line drawings (Lars Santa, J. Fourier) into `data/*.json` outlines |
+| `data/denmark.json`, `greenland.json`, `faroe_islands.json` | Coastlines from Natural Earth 1:10m (public domain) |
 
 Figures made of several parts (islands, letters, holes) become one closed curve: each part is
 joined at its nearest point by a short bridge that is walked out and back.

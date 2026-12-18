@@ -38,9 +38,11 @@ def render_gif(
         return list(zip(W / 2 + z.real * scale, W / 2 - z.imag * scale))
 
     # the full curve these circles draw, densely sampled
-    n_curve = 2048
-    tt = np.arange(n_curve + 1) / n_curve
-    curve = np.exp(2j * np.pi * np.outer(tt, f)) @ c
+    n_curve = 8192  # more samples than the highest frequency (at most 2048 turns)
+    spectrum = np.zeros(n_curve, dtype=complex)
+    spectrum[f % n_curve] = c
+    curve = np.fft.ifft(spectrum) * n_curve
+    curve = np.append(curve, curve[0])
 
     base = Image.new("RGB", (W, W), (0, 0, 0))
     if show_outline:
