@@ -13,11 +13,13 @@ import streamlit as st
 
 from epicycles import fourier, outline, shapes
 from epicycles.components import drawing_pad, epicycle_canvas
-from epicycles.gif_export import render_gif
+from epicycles.gif_export import gif_stages, render_gif
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 
 TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000)
+GIF_STAGE_OPTIONS = (1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000)  # circle counts for progressive GIFs
+GIF_STAGE_DEFAULT = (1, 3, 5, 10, 20, 100, 500)
 # slider stops: every value up to 30, then coarser steps up to 2000
 K_OPTIONS = (list(range(1, 31)) + list(range(35, 101, 5)) + list(range(110, 301, 10))
              + list(range(325, 1001, 25)) + list(range(1050, 2001, 50)))
@@ -320,13 +322,31 @@ with tab_spec:
                "Negative speeds turn clockwise.")
 
 with tab_gif:
-    st.markdown(f"One full drawing with **{k} circles**, 600 × 600 pixels, about 8 seconds. "
-                "Progressive mode is not included in the GIF.")
+    gif_prog = st.toggle("Progressive", value=bool(progressive), key="gif_prog",
+                         help="Draw one cycle for each number of circles below, ending with your setting.")
+    stage_opts = [s for s in GIF_STAGE_OPTIONS if s < k]
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        stages = st.multiselect(
+            "Circles per stage", stage_opts, default=[s for s in GIF_STAGE_DEFAULT if s < k],
+            key=f"gif_stages_{k}", disabled=not gif_prog or not stage_opts,
+            help=f"Each stage draws one full cycle; the last stage always uses your setting ({k} circles).",
+        )
+    with c2:
+        seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
+                            help="Drawing time for the whole GIF, shared equally between the stages.")
+    used = gif_stages(int(k), stages if gif_prog else None)
+    if len(used) > 1:
+        st.markdown(f"**{len(used)} stages**: " + ", ".join(str(m) for m in used)
+                    + f" circles, 600 × 600 pixels, about {seconds} seconds.")
+    else:
+        st.markdown(f"One full drawing with **{k} circles**, 600 × 600 pixels, about {seconds} seconds.")
     settings = dict(order=order, show_outline=bool(show_outline), outline_alpha=opacity / 100.0,
-                    show_circles=bool(show_circles), show_arrows=bool(show_arrows), christmas=christmas)
+                    show_circles=bool(show_circles), show_arrows=bool(show_arrows), christmas=christmas,
+                    seconds=float(seconds), stages=used[:-1])
     safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
     st.download_button(
         "Download GIF", data=partial(make_gif, spec, int(k), settings),
-        file_name=f"fourier_{safe}_{k}_circles.gif", mime="image/gif",
+        file_name=f"fourier_{safe}_{k}_circles{'_progressive' if len(used) > 1 else ''}.gif", mime="image/gif",
         icon=":material/download:", type="primary", on_click="ignore",
     )
