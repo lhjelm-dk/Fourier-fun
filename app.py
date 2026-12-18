@@ -1,0 +1,330 @@
+"""Fourier epicycle drawing: chained spinning circles that redraw a figure.
+
+Run with:  .venv\\Scripts\\streamlit run app.py   (or .\\run.ps1)
+"""
+
+from __future__ import annotations
+
+from functools import partial
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+import fourier
+import outline
+import shapes
+from components import drawing_pad, epicycle_canvas
+from gif_export import render_gif
+
+st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
+
+TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500)
+SOURCES = ["Figures", "Christmas", "Upload", "Draw"]
+SOURCE_ICONS = {
+    "Figures": ":material/category:",
+    "Christmas": ":material/park:",
+    "Upload": ":material/upload:",
+    "Draw": ":material/draw:",
+}
+
+
+# --------------------------------------------------------------------------- cached work
+@st.cache_data(show_spinner=False)
+def preset_points(name: str) -> np.ndarray:
+    return fourier.prepare(shapes.ALL[name]())
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def upload_points(data: bytes, mode: str, threshold: int | None, invert: bool, low: int, high: int,
+                  smoothing: float) -> tuple[np.ndarray, np.ndarray, int | None]:
+    gray = outline.load_gray(data)
+    used = None
+    if mode == "Silhouette":
+        mask, used = outline.silhouette_mask(gray, threshold, invert)
+        raw = outline.largest_outline(mask)
+    else:
+        raw = outline.edges_to_outline(outline.edge_mask(gray, low, high))
+    preview = outline.outline_preview(gray, raw)
+    return fourier.prepare(raw, smoothing), preview, used
+
+
+def drawing_points(strokes: list, aspect: float, smoothing: float) -> np.ndarray:
+    pts = np.vstack([np.asarray(s, float) for s in strokes])
+    return fourier.prepare(np.column_stack([pts[:, 0] * aspect, -pts[:, 1]]), smoothing)
+
+
+@st.cache_data(show_spinner=False, max_entries=30)
+def spectrum(points: np.ndarray) -> fourier.Spectrum:
+    return fourier.transform(points)
+
+
+@st.cache_data(show_spinner=False, max_entries=30)
+def accuracy_rows(points: np.ndarray, ks: tuple[int, ...]) -> pd.DataFrame:
+    spec = fourier.transform(points)
+    rows = [{"Circles": k, **fourier.accuracy(spec, k)} for k in ks]
+    return pd.DataFrame(rows)
+
+
+def make_gif(spec: fourier.Spectrum, k: int, settings: dict) -> bytes:
+    # settings is a snapshot taken during the run: this runs on another thread after it
+    return render_gif(spec.coeffs, spec.freqs, spec.target, k, **settings)
+
+
+def store_drawing():
+    trig = st.session_state["pad"].drawing
+    if trig:
+        st.session_state.drawing = trig
+
+
+# --------------------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.header("Figure", divider="gray")
+    source = st.segmented_control(
+        "Source", SOURCES, default="Figures", required=True, key="source",
+        format_func=lambda s: f"{SOURCE_ICONS[s]} {s}",
+    )
+    christmas = source == "Christmas"
+    if st.session_state.get("last_source") != source:
+        if christmas:
+            st.snow()
+        st.session_state.last_source = source
+
+    upload = None
+    smoothing = 0.0
+    if source == "Figures":
+        figure = st.selectbox("Figure", list(shapes.STANDARD), key="fig_std")
+    elif source == "Christmas":
+        figure = st.selectbox("Christmas figure", list(shapes.CHRISTMAS), key="fig_xmas")
+    elif source == "Upload":
+        figure = "Uploaded image"
+        upload = st.file_uploader("Image", type=["png", "jpg", "jpeg", "webp", "bmp"])
+        mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
+                                    required=True,
+                                    help="Silhouette: the largest dark shape on a light background. "
+                                    "Edges: all edges found, joined into one path.")
+        threshold, invert, low, high = None, False, 50, 150
+        if mode == "Silhouette":
+            auto = st.toggle("Automatic threshold", value=True)
+            if not auto:
+                threshold = st.slider("Threshold", 0, 255, 128,
+                                      help="Pixels darker than this count as the object.")
+            invert = st.toggle("Invert (light object on dark background)", value=False)
+        else:
+            low, high = st.slider("Edge thresholds", 0, 400, (50, 150),
+                                  help="Lower values find more (and fainter) edges.")
+        smoothing = st.slider("Smoothing", 0.0, 3.0, 0.3, 0.1,
+                              help="Removes pixel jaggedness before the transform (% of outline length).")
+    else:
+        figure = "Your drawing"
+        smoothing = st.slider("Smoothing", 0.0, 3.0, 0.5, 0.1,
+                              help="Removes hand wobble before the transform (% of outline length).")
+
+    st.header("Epicycles", divider="gray")
+    k = st.slider("Number of circles", 1, fourier.MAX_EPICYCLES, 20, key="k")
+    order = st.segmented_control(
+        "Chain order", ["size", "frequency"], default="size", required=True,
+        format_func=lambda o: "By size" if o == "size" else "By frequency",
+        help="Always the largest circles are used. This only changes the order they are chained in: "
+        "biggest first, or slowest-turning first.",
+    )
+    progressive = st.toggle("Progressive mode", value=True,
+                            help="Start with few circles and add more after every full drawing.")
+    step = st.segmented_control("Circles added per cycle", [1, 5, 10, 20], default=1, required=True,
+                                disabled=not progressive)
+    speed = st.slider("Drawing speed", 1, 10, 5, help="5 = one full drawing in about 6 seconds.")
+
+    st.header("Display", divider="gray")
+    show_outline = st.toggle("Show target outline", value=True)
+    opacity = st.slider("Outline opacity", 0, 100, 50, 5, format="%d%%", disabled=not show_outline)
+    show_circles = st.toggle("Show circles", value=True)
+    show_arrows = st.toggle("Show radius lines", value=True)
+    follow = st.toggle("Follow the pen tip (zoom)", value=False)
+    zoom = st.slider("Zoom", 2, 20, 6, disabled=not follow)
+    snow = st.toggle("Snow", value=True) if christmas else False
+
+
+# --------------------------------------------------------------------------- main
+st.title("Fourier epicycle drawing")
+st.caption("Spinning circles chained tip to tail redraw a figure. Each circle is one term of the "
+           "discrete Fourier transform of the outline.")
+
+with st.expander("How it works", icon=":material/school:"):
+    st.markdown(
+        "Walk once around the outline and write every point as a complex number "
+        "$z_n = x_n + i\\,y_n$ for $n = 0 \\dots N-1$ (here $N = 1024$). "
+        "The discrete Fourier transform turns these points into $N$ coefficients:"
+    )
+    st.latex(r"c_k = \frac{1}{N}\sum_{n=0}^{N-1} z_n\, e^{-2\pi i k n / N}")
+    st.markdown(
+        "Each coefficient is a **circle**: radius $|c_k|$, turning $k$ times per drawing "
+        "(negative $k$ = clockwise), starting at angle $\\arg c_k$. Adding them up gives back the outline:"
+    )
+    st.latex(r"z(t) = \sum_k c_k\, e^{2\pi i k t}, \qquad 0 \le t < 1")
+    st.markdown(
+        "Put the circles tip to tail and the last tip traces $z(t)$. The app uses the **largest** "
+        "circles first: a few big ones give the rough shape, and many small ones add the fine detail. "
+        "Sharp corners and thin spikes need many circles, which is why a star converges slowly and "
+        "a heart quickly. Figures made of several parts (islands, letters) are joined by short "
+        "bridges that are walked out and back, so every figure is one closed curve."
+    )
+
+# ---- get the outline
+points = None
+if source in ("Figures", "Christmas"):
+    points = preset_points(figure)
+elif source == "Upload":
+    if upload is None:
+        st.info("Upload a picture in the sidebar. Logos, silhouettes and simple drawings on a plain "
+                "background work best.", icon=":material/upload:")
+    else:
+        try:
+            points, preview, used = upload_points(upload.getvalue(), mode, threshold, invert, low, high,
+                                                  smoothing)
+            with st.expander("Extracted outline", expanded=True, icon=":material/image:"):
+                c1, c2 = st.columns(2)
+                c1.image(upload.getvalue(), caption="Your picture", width="stretch")
+                c2.image(preview, caption="Outline the circles will draw" +
+                         (f" (threshold {used})" if used is not None else ""), width="stretch")
+        except ValueError as err:
+            st.error(str(err), icon=":material/error:")
+else:
+    with st.container(border=True):
+        st.markdown("**Draw your figure**, then press *Use drawing*.")
+        drawing_pad(key="pad", on_drawing=store_drawing)
+    drawn = st.session_state.get("drawing")
+    if drawn:
+        try:
+            points = drawing_points(drawn["strokes"], drawn.get("aspect", 1.0), smoothing)
+        except ValueError as err:
+            st.error(str(err), icon=":material/error:")
+
+if points is None:
+    st.stop()
+
+spec = spectrum(points)
+terms = [[int(f), round(float(c.real), 6), round(float(c.imag), 6)]
+         for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES], spec.coeffs[: fourier.MAX_EPICYCLES])]
+target = points[::2].round(5).tolist()
+sig = f"{source}|{figure}|{hash(points.tobytes())}"
+
+# ---- the animation
+epicycle_canvas({
+    "sig": sig,
+    "terms": terms,
+    "target": target,
+    "k": int(k),
+    "order": order,
+    "progressive": bool(progressive),
+    "step": int(step),
+    "cycleSeconds": 30.0 / speed,
+    "showOutline": bool(show_outline),
+    "outlineAlpha": opacity / 100.0,
+    "showCircles": bool(show_circles),
+    "showArrows": bool(show_arrows),
+    "follow": bool(follow),
+    "zoom": float(zoom),
+    "christmas": christmas,
+    "snow": bool(snow),
+    "height": 640,
+})
+
+# ---- accuracy for the chosen number of circles
+acc = fourier.accuracy(spec, k)
+st.subheader(f"Accuracy with {k} circles")
+with st.container(horizontal=True):
+    for key in ("mean_dev", "hausdorff", "energy", "iou"):
+        st.metric(fourier.METRIC_LABELS[key], f"{acc[key]:.2f} %", help=fourier.METRIC_HELP[key],
+                  border=True)
+
+tab_table, tab_curve, tab_spec, tab_gif = st.tabs(
+    ["Comparison table", "Accuracy vs circles", "Circle sizes", "Export GIF"]
+)
+
+with tab_table:
+    ks = tuple(sorted(set(TABLE_KS) | {int(k)}))
+    table = accuracy_rows(points, ks)
+    table.insert(1, "Current", table["Circles"] == k)
+    st.dataframe(
+        table, hide_index=True,
+        column_config={
+            "Circles": st.column_config.NumberColumn("Circles"),
+            "Current": st.column_config.CheckboxColumn("Your setting"),
+            "mean_dev": st.column_config.NumberColumn(fourier.METRIC_LABELS["mean_dev"], format="%.2f %%",
+                                                      help=fourier.METRIC_HELP["mean_dev"]),
+            "hausdorff": st.column_config.NumberColumn(fourier.METRIC_LABELS["hausdorff"], format="%.2f %%",
+                                                       help=fourier.METRIC_HELP["hausdorff"]),
+            "energy": st.column_config.ProgressColumn(fourier.METRIC_LABELS["energy"], format="%.2f %%",
+                                                      min_value=0, max_value=100,
+                                                      help=fourier.METRIC_HELP["energy"]),
+            "iou": st.column_config.ProgressColumn(fourier.METRIC_LABELS["iou"], format="%.2f %%",
+                                                   min_value=0, max_value=100, help=fourier.METRIC_HELP["iou"]),
+        },
+    )
+    st.caption("Deviation and worst gap: lower is better (% of the figure's size). "
+               "Energy and overlap: higher is better.")
+
+with tab_curve:
+    curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(500), 36)).astype(int)).tolist())
+                            | {int(k)}))
+    curve = accuracy_rows(points, curve_ks).rename(columns=fourier.METRIC_LABELS)
+    st.echarts_chart(
+        {
+            "legend": {},
+            "tooltip": {"trigger": "axis", "valueFormatter": "%.2f%%"},
+            "dataset": {"source": curve},
+            "xAxis": {"type": "log", "name": "Circles", "min": 1, "max": 500},
+            "yAxis": {"type": "value", "name": "%", "min": 0, "max": 100},
+            "series": [
+                {"type": "line", "showSymbol": False, "encode": {"x": "Circles", "y": label},
+                 "name": label,
+                 **({"markLine": {"symbol": "none", "data": [{"xAxis": int(k), "name": "Your setting"}]}}
+                    if i == 0 else {})}
+                for i, label in enumerate(fourier.METRIC_LABELS.values())
+            ],
+        },
+        height=380, key="acc_curve",
+        alt=f"Accuracy improves as circles are added; marked at your setting of {k} circles",
+    )
+
+with tab_spec:
+    amp = np.abs(spec.coeffs)
+    used_mask = np.zeros(len(amp), bool)
+    used_mask[:k] = True
+    window = np.abs(spec.freqs) <= 60
+    df = pd.DataFrame({"Frequency": spec.freqs[window], "amp": amp[window], "used": used_mask[window]})
+    df = df.sort_values("Frequency")
+    df["In use"] = np.where(df["used"], df["amp"], np.nan)
+    df["Not in use"] = np.where(df["used"], np.nan, df["amp"])
+    df["Frequency"] = df["Frequency"].astype(str)
+    st.echarts_chart(
+        {
+            "legend": {},
+            "tooltip": {"trigger": "axis", "valueFormatter": "%.4f"},
+            "dataset": {"source": df[["Frequency", "In use", "Not in use"]]},
+            "xAxis": {"type": "category", "name": "Turns per drawing"},
+            "yAxis": {"type": "value", "name": "Radius"},
+            "series": [
+                {"type": "bar", "stack": "a", "name": "In use", "encode": {"x": "Frequency", "y": "In use"},
+                 "itemStyle": {"color": "#ffd166"}},
+                {"type": "bar", "stack": "a", "name": "Not in use",
+                 "encode": {"x": "Frequency", "y": "Not in use"}, "itemStyle": {"color": "#6b6b78"}},
+            ],
+        },
+        height=360, key="spectrum",
+        alt="Circle radius for each rotation speed; the slow circles are the largest",
+    )
+    st.caption("Circle radius for each rotation speed from −60 to +60 turns per drawing. "
+               "Negative speeds turn clockwise.")
+
+with tab_gif:
+    st.markdown(f"One full drawing with **{k} circles**, 600 × 600 pixels, about 8 seconds. "
+                "Progressive mode is not included in the GIF.")
+    settings = dict(order=order, show_outline=bool(show_outline), outline_alpha=opacity / 100.0,
+                    show_circles=bool(show_circles), show_arrows=bool(show_arrows), christmas=christmas)
+    safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
+    st.download_button(
+        "Download GIF", data=partial(make_gif, spec, int(k), settings),
+        file_name=f"fourier_{safe}_{k}_circles.gif", mime="image/gif",
+        icon=":material/download:", type="primary", on_click="ignore",
+    )
