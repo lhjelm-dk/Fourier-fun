@@ -14,7 +14,7 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 
 ## Features
 
-- 23 standard figures (including Denmark, Greenland, the Faroe Islands and J. Fourier) and
+- 24 standard figures (including Denmark, Greenland, the Faroe Islands, Norway and J. Fourier) and
   6 Christmas figures (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path), with a preview of the extracted outline
@@ -36,11 +36,12 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 | `app.py` | The Streamlit page |
 | `fourier.py` | Resampling, smoothing, the transform, reconstruction, accuracy measures |
 | `outline.py` | Image → outline (silhouette, edges), joining several parts into one closed path |
-| `shapes.py` | The 29 preset figures |
+| `shapes.py` | The 30 preset figures |
 | `components.py` | Browser animation canvas and drawing pad (Streamlit custom components v2) |
 | `gif_export.py` | GIF rendering with Pillow |
 | `tools/contact_sheet.py` | Renders all presets to one PNG for checking |
-| `tools/simplify_drawing.py` | Simplifies line drawings (Lars Santa, J. Fourier) into `data/*.json` outlines |
+| `tools/simplify_drawing.py` | Simplifies line drawings (Lars Santa, J. Fourier, the Little Mermaid) into `data/*.json` outlines |
+| `tools/norway_from_svg.py` | Builds `data/norway.json` from the ultimaps.com county map (credit: ultimaps.com) |
 | `data/denmark.json`, `greenland.json`, `faroe_islands.json` | Coastlines from Natural Earth 1:10m (public domain) |
 
 Figures made of several parts (islands, letters, holes) become one closed curve: each part is

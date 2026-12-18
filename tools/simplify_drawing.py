@@ -12,8 +12,12 @@ Recipe, per figure (see FIGURES below):
      when long enough (keep_lines), otherwise dropped
 Fine detail (hatching, curls, wrinkles) disappears; the result is saved as JSON points.
 
+A second recipe, "lines", traces the lines themselves: each enclosed area (a rock, a cheek)
+becomes its own loop. Loose strokes (waves) and specks are dropped, and areas smaller than
+min_hole are filled in so tiny loops (hair curls) don't clutter the path.
+
 Run:  .venv\\Scripts\\python tools\\simplify_drawing.py <figure> [--debug]
-      figures: lars_santa, j_fourier, sleigh
+      figures: lars_santa, j_fourier, little_mermaid
 """
 
 import json
@@ -28,14 +32,19 @@ sys.path.insert(0, str(ROOT))
 from outline import mask_to_outline  # noqa: E402
 
 FIGURES = {
+    "little_mermaid": dict(
+        recipe="lines", src="little_mermaid_coloring.jpg", out="little_mermaid.json",
+        crop_bottom=880,  # the caption below the drawing
+    ),
     "lars_santa": dict(
         src="Lars_santa_line.jpeg", out="lars_santa.json", silhouette="flood", gap=3, blur=5,
         holes=[(400, 380), (405, 668)], eye_open=7, min_island=600, keep_lines=None,
     ),
     "j_fourier": dict(
-        src="j_fourier.jpeg", out="j_fourier.json", silhouette="skyline", gap=3, blur=8,
-        holes=[(470, 240), (585, 330), (612, 360), (333, 511), (600, 560)],  # face, cheek, collar, lapel
-        eye_open=6, min_island=500, keep_lines=2500,
+        recipe="lines", src="j_fourier.jpeg", out="j_fourier.json",
+        crop_bottom=620,  # head, collar and shoulders; the embroidered coat is left out
+        keep_frac=0, min_speck=60, min_hole=2500,  # fill small loops (curls) so they don't clutter
+        seal_bottom=True,
     ),
 }
 
@@ -44,7 +53,37 @@ def disk(r):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
 
 
+def trace_lines(cfg: dict) -> tuple[np.ndarray, np.ndarray]:
+    g = cv2.imread(str(ROOT / cfg["src"]), cv2.IMREAD_GRAYSCALE)
+    if g is None:
+        sys.exit(f"Cannot read {cfg['src']}")
+    g = g[: cfg.get("crop_bottom", g.shape[0])]
+    h, w = g.shape
+    _, ink = cv2.threshold(g, cfg.get("threshold", 150), 255, cv2.THRESH_BINARY_INV)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(ink)
+    biggest = stats[1:, cv2.CC_STAT_AREA].max()
+    keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > cfg.get("keep_frac", 0.15) * biggest
+            and stats[i, cv2.CC_STAT_AREA] >= cfg.get("min_speck", 0)]
+    line = cv2.dilate(np.isin(lab, keep).astype(np.uint8) * 255, disk(2))
+    if cfg.get("seal_bottom"):
+        line[h - 3 :, :] = 255  # close the figure along the crop line
+    ff = line.copy()
+    cv2.floodFill(ff, np.zeros((h + 2, w + 2), np.uint8), (5, 5), 128)
+    fig = np.where(ff == 128, 0, 255).astype(np.uint8)
+    # every enclosed area becomes a hole, so the lines stay as walls around it
+    inner = ((fig > 0) & (line == 0)).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(inner)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= cfg.get("min_hole", 150):
+            fig[lab == i] = 0
+    if cfg.get("seal_bottom"):
+        fig[h - 3 :, :] = 0
+    return mask_to_outline(fig, holes=True, min_area_frac=0.0001), fig
+
+
 def simplify(cfg: dict) -> tuple[np.ndarray, np.ndarray]:
+    if cfg.get("recipe") == "lines":
+        return trace_lines(cfg)
     g = cv2.imread(str(ROOT / cfg["src"]), cv2.IMREAD_GRAYSCALE)
     if g is None:
         sys.exit(f"Cannot read {cfg['src']}")

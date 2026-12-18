@@ -190,6 +190,11 @@ def faroe_islands():
     return country("faroe_islands.json")
 
 
+def norway():
+    """From the ultimaps.com county map (tools/norway_from_svg.py)."""
+    return _saved("norway.json")
+
+
 def kiwi():
     c = Canvas()
     c.ellipse(60, 50, 29, 21, -8)  # body
@@ -286,30 +291,8 @@ def eiffel_tower():
 
 
 def little_mermaid():
-    """The Copenhagen statue in profile: seated on a boulder, head bowed towards the water,
-    legs folded to the side and ending in a fin, one arm propped on the rock behind her."""
-    c = Canvas()
-    c.curve([(6, 97), (8, 87), (16, 79), (30, 75), (48, 74), (64, 75), (80, 79), (91, 87),
-             (94, 97)])  # boulder
-    c.ellipse(51, 16, 5.2, 6.4, -30)  # head, bowed forward
-    c.circle(46.5, 11.5, 2.6)  # hair knot
-    c.curve([(52, 20), (55.5, 23.5), (54, 25), (51, 23)])  # chin and face, looking down
-    c.stroke([(48.5, 20), (47.5, 27)], 4.4, smooth=False)  # neck
-    c.curve([(40, 28.5), (47, 26.5), (53, 28.5), (55.5, 34), (55, 39), (51.5, 44),
-             (50.5, 50), (53, 57), (55, 64), (46, 72), (39, 70), (37.5, 60), (39.5, 50),
-             (38.5, 40)])  # torso, slim waist
-    c.stroke([(52, 30), (55.5, 39), (59, 47), (63.5, 53)], 3.2)  # front arm to the knee
-    c.ellipse(64.5, 54, 2.6, 1.8, 30)  # hand
-    c.poly([(53, 30), (55.5, 36), (58.5, 45), (63, 52), (56, 57), (51.5, 48)])  # arm against chest
-    c.curve([(44, 60), (56, 56), (68, 54.5), (74.5, 57.5), (74, 64), (64, 68), (52, 74),
-             (42, 75.5)])  # thighs, knees forward
-    c.stroke([(71, 60), (78, 66), (84, 71)], 5.2)  # shins down to the ankles
-    c.poly([(62, 66), (73, 59), (85, 70), (80, 75.5), (64, 76)])  # lower legs resting on the rock
-    c.poly([(83, 67.5), (93, 61), (90, 70.5), (96, 77), (84, 75)])  # tail fin
-    c.rect(38, 70, 72, 77)  # seated on the rock (overlaps the boulder top)
-    c.stroke([(40, 31), (33, 45), (29, 58), (27, 74)], 3.2)  # arm propped on the rock
-    c.ellipse(27, 75.5, 3.6, 2)  # hand on the rock
-    return c.outline(holes=True, min_area_frac=0.004)  # keep only the gap behind the arm
+    """The Copenhagen statue on its rocks, traced from a colouring page (azcoloring.com)."""
+    return _saved("little_mermaid.json")
 
 
 def maple_leaf():
@@ -480,6 +463,7 @@ STANDARD: dict[str, Callable[[], np.ndarray]] = {
     "Denmark": denmark,
     "Greenland": greenland,
     "Faroe Islands": faroe_islands,
+    "Norway": norway,
     "Kiwi bird": kiwi,
     "Treble clef": treble_clef,
     "Cat": cat,
