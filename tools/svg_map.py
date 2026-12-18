@@ -8,6 +8,9 @@ Maps used:
   Norway         source_images/norway_counties_ultimaps.svg (credit: ultimaps.com)
                    .venv\\Scripts\\python tools\\svg_map.py source_images\\norway_counties_ultimaps.svg norway
                        --min-island 1000 --credit "Norway county map by ultimaps.com, attribution: ultimaps.com"
+  Denmark with Bornholm  source_images/denmark.svg (MapSVG, mapsvg.com)
+                   .venv\\Scripts\\python tools\\svg_map.py source_images\\denmark.svg denmark_bornholm
+                       --credit "MapSVG, mapsvg.com"
   Faroe Islands  source_images/faroeIslands.svg (MapSVG, mapsvg.com)
                    .venv\\Scripts\\python tools\\svg_map.py source_images\\faroeIslands.svg faroe_islands
                        --credit "MapSVG, mapsvg.com"

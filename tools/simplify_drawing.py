@@ -17,7 +17,7 @@ becomes its own loop. Loose strokes (waves) and specks are dropped, and areas sm
 min_hole are filled in so tiny loops (hair curls) don't clutter the path.
 
 Run:  .venv\\Scripts\\python tools\\simplify_drawing.py <figure> [--debug]
-      figures: j_fourier, little_mermaid, sleigh, snowman_and_tree, santa_face
+      figures: j_fourier, little_mermaid, geologist, sleigh, snowman_and_tree, santa_face
 """
 
 import json
@@ -41,6 +41,10 @@ FIGURES = {
         crop_bottom=620,  # head, collar and shoulders; the embroidered coat is left out
         keep_frac=0, min_speck=60, min_hole=2500,  # fill small loops (curls) so they don't clutter
         seal_bottom=True,
+    ),
+    "geologist": dict(
+        recipe="lines", src="source_images/geology.jpeg", out="geologist.json",
+        threshold=140, keep_frac=0, min_speck=100, min_hole=300,
     ),
     # one-line Christmas drawings (screen captures); a dark threshold drops the grey watermark
     "sleigh": dict(

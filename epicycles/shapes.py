@@ -186,6 +186,11 @@ def greenland():
     return country("greenland.json")
 
 
+def denmark_bornholm():
+    """From the MapSVG map of Denmark's regions (tools/svg_map.py): finer coast, with Bornholm."""
+    return _saved("countries/denmark_bornholm.json")
+
+
 def faroe_islands():
     """From the MapSVG map of the Faroe Islands (tools/svg_map.py), all 18 islands."""
     return _saved("countries/faroe_islands.json")
@@ -404,20 +409,6 @@ def christmas_tree():
     return c.outline()
 
 
-def santa():
-    c = Canvas()
-    c.curve([(22, 34), (28, 16), (46, 7), (64, 9), (78, 18), (86, 32), (88, 42), (82, 40),
-             (74, 30), (70, 34)])  # hat, drooping to the right
-    c.circle(87, 45, 6)  # pom-pom
-    c.ellipse(50, 35, 31, 7)  # fur band
-    c.ellipse(50, 50, 21, 15)  # face
-    c.curve([(27, 46), (26, 64), (35, 80), (50, 92), (65, 80), (74, 64), (73, 46)])  # beard
-    c.stroke([(26, 42), (74, 42)], 1.0, smooth=False, value=0)  # gap below the fur band
-    c.circle(43, 48, 2.3, value=0).circle(57, 48, 2.3, value=0)  # eyes
-    c.stroke([(36, 60), (43, 57), (50, 60), (57, 57), (64, 60)], 1.2, value=0)  # moustache
-    return c.outline(holes=True)
-
-
 def stocking():
     c = Canvas()
     c.curve([(32, 20), (60, 20), (61, 44), (62, 60), (72, 68), (84, 76), (83, 89), (70, 95),
@@ -449,6 +440,11 @@ def _saved(file: str) -> np.ndarray:
     return np.asarray(json.loads((DATA / file).read_text())["points"], dtype=float)
 
 
+def geologist():
+    """A puzzled geologist at a folded outcrop, traced from a colouring page."""
+    return _saved("drawings/geologist.json")
+
+
 def sleigh():
     """Santa's sleigh and two reindeer, traced from a one-line drawing."""
     return _saved("drawings/sleigh.json")
@@ -471,6 +467,7 @@ STANDARD: dict[str, Callable[[], np.ndarray]] = {
     "Star": star,
     "Heart": heart,
     "Denmark": denmark,
+    "Denmark with Bornholm": denmark_bornholm,
     "Greenland": greenland,
     "Faroe Islands": faroe_islands,
     "Norway": norway,
@@ -492,11 +489,11 @@ STANDARD: dict[str, Callable[[], np.ndarray]] = {
     "Apple": apple,
     "Viking ship": viking_ship,
     "J. Fourier": j_fourier,
+    "Puzzled geologist": geologist,
 }
 
 CHRISTMAS: dict[str, Callable[[], np.ndarray]] = {
     "Christmas tree": christmas_tree,
-    "Santa": santa,
     "Christmas stocking": stocking,
     "Present": present,
     "Merry Christmas": merry_christmas,

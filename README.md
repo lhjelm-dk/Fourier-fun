@@ -14,8 +14,9 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 
 ## Features
 
-- 24 standard figures (including Denmark, Greenland, the Faroe Islands, Norway and J. Fourier) and
-  8 Christmas figures, among them a sleigh with reindeer (snow, red/green/gold line, a snow burst on entry)
+- 26 standard figures (including two maps of Denmark, Greenland, the Faroe Islands, Norway,
+  J. Fourier and a puzzled geologist) and 7 Christmas figures, among them a sleigh with reindeer
+  (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path), with a preview of the extracted outline
 - Draw your own figure on a pad
@@ -39,24 +40,25 @@ requirements.txt
 epicycles/              the code
   fourier.py              resampling, smoothing, transform, reconstruction, accuracy measures
   outline.py              image -> outline (silhouette, edges); joins parts into one closed path
-  shapes.py               the 32 preset figures
+  shapes.py               the 33 preset figures
   components.py           browser animation canvas and drawing pad (custom components v2)
   gif_export.py           GIF rendering with Pillow
 data/                   outlines built by the tools (committed)
-  countries/              denmark, greenland, faroe_islands, norway
-  drawings/               j_fourier, little_mermaid, sleigh, snowman_and_tree, santa_face
+  countries/              denmark, denmark_bornholm, greenland, faroe_islands, norway
+  drawings/               j_fourier, little_mermaid, geologist, sleigh, snowman_and_tree, santa_face
 source_images/          your pictures and SVG maps (not in git)
 tools/                  build and check scripts
   natural_earth.py        Denmark and Greenland from Natural Earth 1:10m (public domain)
-  svg_map.py              Norway (ultimaps.com) and the Faroe Islands (mapsvg.com) from SVG maps
-  simplify_drawing.py     J. Fourier, the Little Mermaid and the one-line Christmas drawings
+  svg_map.py              Norway (ultimaps.com), Denmark with Bornholm and the Faroe Islands
+                          (mapsvg.com) from SVG maps
+  simplify_drawing.py     J. Fourier, the Little Mermaid, the geologist and the one-line Christmas drawings
   contact_sheet.py        renders every figure to one PNG for checking
 tests/
 ```
 
 Each tool's docstring gives the exact command to rebuild its outlines.
 Map and picture credits: Natural Earth (public domain), ultimaps.com (Norway),
-MapSVG / mapsvg.com (Faroe Islands), azcoloring.com (Little Mermaid colouring page).
+MapSVG / mapsvg.com (Denmark with Bornholm, Faroe Islands), azcoloring.com (Little Mermaid colouring page).
 
 Figures made of several parts (islands, letters, holes) become one closed curve: each part is
 joined at its nearest point by a short bridge that is walked out and back.
