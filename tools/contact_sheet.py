@@ -7,8 +7,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import fourier  # noqa: E402
-import shapes  # noqa: E402
+from epicycles import fourier, shapes  # noqa: E402
 
 K = int(sys.argv[2]) if len(sys.argv) > 2 else 50
 cell = 260

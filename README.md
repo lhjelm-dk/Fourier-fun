@@ -29,20 +29,34 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 - GIF export of one full drawing
 - A short "How it works" explainer
 
-## Files
+## Folder layout
 
-| File | What it does |
-| --- | --- |
-| `app.py` | The Streamlit page |
-| `fourier.py` | Resampling, smoothing, the transform, reconstruction, accuracy measures |
-| `outline.py` | Image → outline (silhouette, edges), joining several parts into one closed path |
-| `shapes.py` | The 30 preset figures |
-| `components.py` | Browser animation canvas and drawing pad (Streamlit custom components v2) |
-| `gif_export.py` | GIF rendering with Pillow |
-| `tools/contact_sheet.py` | Renders all presets to one PNG for checking |
-| `tools/simplify_drawing.py` | Simplifies line drawings (Lars Santa, J. Fourier, the Little Mermaid) into `data/*.json` outlines |
-| `tools/norway_from_svg.py` | Builds `data/norway.json` from the ultimaps.com county map (credit: ultimaps.com) |
-| `data/denmark.json`, `greenland.json`, `faroe_islands.json` | Coastlines from Natural Earth 1:10m (public domain) |
+```
+app.py                  the Streamlit page
+run.ps1                 starts the app (creates .venv on first run)
+requirements.txt
+.streamlit/config.toml  dark theme, port 8510
+epicycles/              the code
+  fourier.py              resampling, smoothing, transform, reconstruction, accuracy measures
+  outline.py              image -> outline (silhouette, edges); joins parts into one closed path
+  shapes.py               the 30 preset figures
+  components.py           browser animation canvas and drawing pad (custom components v2)
+  gif_export.py           GIF rendering with Pillow
+data/                   outlines built by the tools (committed)
+  countries/              denmark, greenland, faroe_islands, norway
+  drawings/               lars_santa, j_fourier, little_mermaid
+source_images/          your pictures and SVG maps (not in git)
+tools/                  build and check scripts
+  natural_earth.py        Denmark and Greenland from Natural Earth 1:10m (public domain)
+  svg_map.py              Norway (ultimaps.com) and the Faroe Islands (mapsvg.com) from SVG maps
+  simplify_drawing.py     Lars Santa, J. Fourier and the Little Mermaid from line drawings
+  contact_sheet.py        renders every figure to one PNG for checking
+tests/
+```
+
+Each tool's docstring gives the exact command to rebuild its outlines.
+Map and picture credits: Natural Earth (public domain), ultimaps.com (Norway),
+MapSVG / mapsvg.com (Faroe Islands), azcoloring.com (Little Mermaid colouring page).
 
 Figures made of several parts (islands, letters, holes) become one closed curve: each part is
 joined at its nearest point by a short bridge that is walked out and back.

@@ -11,11 +11,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import fourier
-import outline
-import shapes
-from components import drawing_pad, epicycle_canvas
-from gif_export import render_gif
+from epicycles import fourier, outline, shapes
+from epicycles.components import drawing_pad, epicycle_canvas
+from epicycles.gif_export import render_gif
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 

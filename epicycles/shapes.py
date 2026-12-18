@@ -19,11 +19,11 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from outline import mask_to_outline
+from .outline import mask_to_outline
 
 SIZE = 1000
 S = SIZE / 100.0
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 # --------------------------------------------------------------------------- drawing helpers
@@ -162,7 +162,7 @@ def heart():
 def country(file: str) -> np.ndarray:
     """Islands of a country (lon/lat rings) drawn in a sinusoidal (equal-area) projection
     centred on the country, so far-north Greenland keeps its true proportions."""
-    d = json.loads((DATA / file).read_text())
+    d = json.loads((DATA / "countries" / file).read_text())
     rings = [np.asarray(r, float) for r in d["rings"].values()]
     allp = np.vstack(rings)
     lon_c = (allp[:, 0].min() + allp[:, 0].max()) / 2
@@ -187,12 +187,13 @@ def greenland():
 
 
 def faroe_islands():
-    return country("faroe_islands.json")
+    """From the MapSVG map of the Faroe Islands (tools/svg_map.py), all 18 islands."""
+    return _saved("countries/faroe_islands.json")
 
 
 def norway():
-    """From the ultimaps.com county map (tools/norway_from_svg.py)."""
-    return _saved("norway.json")
+    """From the ultimaps.com county map (tools/svg_map.py)."""
+    return _saved("countries/norway.json")
 
 
 def kiwi():
@@ -292,7 +293,7 @@ def eiffel_tower():
 
 def little_mermaid():
     """The Copenhagen statue on its rocks, traced from a colouring page (azcoloring.com)."""
-    return _saved("little_mermaid.json")
+    return _saved("drawings/little_mermaid.json")
 
 
 def maple_leaf():
@@ -449,12 +450,12 @@ def _saved(file: str) -> np.ndarray:
 
 
 def lars_santa():
-    return _saved("lars_santa.json")
+    return _saved("drawings/lars_santa.json")
 
 
 def j_fourier():
     """Joseph Fourier (1768-1830), who showed that any curve is a sum of rotating circles."""
-    return _saved("j_fourier.json")
+    return _saved("drawings/j_fourier.json")
 
 
 STANDARD: dict[str, Callable[[], np.ndarray]] = {

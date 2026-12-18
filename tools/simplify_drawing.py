@@ -29,19 +29,19 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from outline import mask_to_outline  # noqa: E402
+from epicycles.outline import mask_to_outline  # noqa: E402
 
 FIGURES = {
     "little_mermaid": dict(
-        recipe="lines", src="little_mermaid_coloring.jpg", out="little_mermaid.json",
+        recipe="lines", src="source_images/little_mermaid_coloring.jpg", out="little_mermaid.json",
         crop_bottom=880,  # the caption below the drawing
     ),
     "lars_santa": dict(
-        src="Lars_santa_line.jpeg", out="lars_santa.json", silhouette="flood", gap=3, blur=5,
+        src="source_images/Lars_santa_line.jpeg", out="lars_santa.json", silhouette="flood", gap=3, blur=5,
         holes=[(400, 380), (405, 668)], eye_open=7, min_island=600, keep_lines=None,
     ),
     "j_fourier": dict(
-        recipe="lines", src="j_fourier.jpeg", out="j_fourier.json",
+        recipe="lines", src="source_images/j_fourier.jpeg", out="j_fourier.json",
         crop_bottom=620,  # head, collar and shoulders; the embroidered coat is left out
         keep_frac=0, min_speck=60, min_hole=2500,  # fill small loops (curls) so they don't clutter
         seal_bottom=True,
@@ -149,7 +149,7 @@ if __name__ == "__main__":
         pts, fig = simplify(cfg)
         out = {"source": f"Simplified from {cfg['src']} by tools/simplify_drawing.py",
                "points": np.round(pts, 1).tolist()}
-        (ROOT / "data" / cfg["out"]).write_text(json.dumps(out, separators=(",", ":")))
+        (ROOT / "data" / "drawings" / cfg["out"]).write_text(json.dumps(out, separators=(",", ":")))
         if "--debug" in sys.argv:
             cv2.imwrite(str(ROOT / f"{name}_mask_debug.png"), fig)
-        print(f"{name}: {len(pts)} points written to data/{cfg['out']}")
+        print(f"{name}: {len(pts)} points written to data/drawings/{cfg['out']}")

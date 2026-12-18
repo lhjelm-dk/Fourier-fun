@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.gif
+# your source pictures and maps (the outlines built from them are in data/)
+source_images/
+*_mask_debug.png

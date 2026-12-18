@@ -5,10 +5,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import fourier  # noqa: E402
-import outline  # noqa: E402
-import shapes  # noqa: E402
-from gif_export import render_gif  # noqa: E402
+from epicycles import fourier, outline, shapes  # noqa: E402
+from epicycles.gif_export import render_gif  # noqa: E402
 
 
 def circle(n=300, r=2.0):
