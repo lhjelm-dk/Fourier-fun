@@ -101,7 +101,8 @@ with st.sidebar:
     upload = None
     smoothing = 0.0
     if source == "Figures":
-        figure = st.selectbox("Figure", list(shapes.STANDARD), key="fig_std")
+        figure = st.selectbox("Figure", list(shapes.STANDARD), index=list(shapes.STANDARD).index("Norway"),
+                              key="fig_std")
     elif source == "Christmas":
         figure = st.selectbox("Christmas figure", list(shapes.CHRISTMAS), key="fig_xmas")
     elif source == "Upload":
