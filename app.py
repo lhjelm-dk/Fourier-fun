@@ -13,12 +13,13 @@ import streamlit as st
 
 from epicycles import fourier, outline, shapes
 from epicycles.components import drawing_pad, epicycle_canvas
-from epicycles.gif_export import gif_stages, render_gif, render_mp4
+from epicycles.gif_export import render_gif, render_mp4
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 
 TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000)
-GIF_STAGE_OPTIONS = (1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000)  # circle counts for progressive GIFs
+GIF_STAGE_OPTIONS = (1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500, 750,
+                     1000, 1500, 2000)  # circle counts offered for progressive GIF/MP4 stages
 GIF_STAGE_DEFAULT = (1, 3, 5, 10, 20, 100, 500)
 # slider stops: every value up to 30, then coarser steps up to 2000
 K_OPTIONS = (list(range(1, 31)) + list(range(35, 101, 5)) + list(range(110, 301, 10))
@@ -327,53 +328,70 @@ with tab_spec:
 
 with tab_gif:
     gif_prog = st.toggle("Progressive", value=bool(progressive), key="gif_prog",
-                         help="Draw one cycle for each number of circles below, ending with your setting.")
-    stage_opts = [s for s in GIF_STAGE_OPTIONS if s < k]
-    c1, c2 = st.columns([3, 2])
-    with c1:
-        picked = st.multiselect(
-            "Circles per stage", stage_opts, default=[s for s in GIF_STAGE_DEFAULT if s < k],
-            key=f"gif_stages_{k}", disabled=not gif_prog or k <= 1, accept_new_options=True,
-            placeholder="Pick or type a number, then press Enter",
-            help=f"Pick from the list or type any number of circles and press Enter. Each stage draws one "
-                 f"full cycle; the last stage always uses your setting ({k} circles).",
-        )
-    stages, skipped = [], []
+                         help="Draw one full cycle for each number of circles you choose.")
+    stage_key = f"gif_stages_{k}"
+    presets = {
+        "Default": sorted(set(GIF_STAGE_DEFAULT) | {int(k)}),
+        "One by one": list(range(1, 21)),
+        "Doubling": [2**i for i in range(11)] + [2000],
+        "Tens": list(range(10, 101, 10)),
+        "Big steps": [1, 10, 50, 100, 500, 1000, 2000],
+    }
+    stage_opts = sorted(set(GIF_STAGE_OPTIONS) | {int(k)} | {n for v in presets.values() for n in v})
+
+    def use_preset():
+        name = st.session_state.get("gif_preset")
+        if name:
+            st.session_state[stage_key] = presets[name]
+        st.session_state.gif_preset = None
+
+    st.pills("Quick fill", list(presets), key="gif_preset", on_change=use_preset, disabled=not gif_prog,
+             help="Fill the stages with a ready-made series; you can still add or remove numbers after.")
+    picked = st.multiselect(
+        "Circles per stage", stage_opts, default=presets["Default"],
+        key=stage_key, disabled=not gif_prog, accept_new_options=True,
+        placeholder="Pick or type a number, then press Enter",
+        help=f"Pick from the list or type any number from 1 to {fourier.MAX_EPICYCLES} and press Enter. "
+             "Each stage draws one full cycle, from fewest to most circles.",
+    )
+    stages, skipped = set(), []
     for v in picked:
         try:
             n = int(float(str(v).strip()))
         except ValueError:
+            n = 0
+        if 1 <= n <= fourier.MAX_EPICYCLES:
+            stages.add(n)
+        else:
             skipped.append(str(v))
-            continue
-        (stages if 1 <= n < k else skipped).append(n if 1 <= n < k else str(v))
     if gif_prog and skipped:
-        st.caption(f"Left out: {', '.join(map(str, skipped))} (stages must be whole numbers from 1 to {k - 1}; "
-                   f"the last stage is always {k}).")
-    with c2:
-        seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
-                            help="Drawing time for the whole animation, shared equally between the stages.")
-    used = gif_stages(int(k), stages if gif_prog else None)
+        st.caption(f"Left out: {', '.join(skipped)} (stages must be whole numbers from 1 to "
+                   f"{fourier.MAX_EPICYCLES}).")
+    seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
+                        help="Drawing time for the whole animation, shared equally between the stages.")
+    used = sorted(stages) if gif_prog and stages else [int(k)]
     if len(used) > 1:
         st.markdown(f"**{len(used)} stages**: " + ", ".join(str(m) for m in used)
                     + f" circles, about {seconds} seconds.")
     else:
-        st.markdown(f"One full drawing with **{k} circles**, about {seconds} seconds.")
+        st.markdown(f"One full drawing with **{used[0]} circles**, about {seconds} seconds.")
     st.caption("GIF: 600 × 600 pixels, plays anywhere. MP4: 720 × 720 pixels, H.264 video, much smaller and "
                "smoother; best for LinkedIn and other social media. Many circles or a long duration can "
                "take up to a minute to make.")
     settings = dict(order=order, show_outline=bool(show_outline), outline_alpha=opacity / 100.0,
                     show_circles=bool(show_circles), show_arrows=bool(show_arrows), christmas=christmas,
                     seconds=float(seconds), stages=used[:-1])
+    last = used[-1]
     safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
-    stem = f"fourier_{safe}_{k}_circles{'_progressive' if len(used) > 1 else ''}"
+    stem = f"fourier_{safe}_{last}_circles{'_progressive' if len(used) > 1 else ''}"
     b1, b2, _ = st.columns([1, 1, 1])
     with b1:
         st.download_button(
-            "Download GIF", data=partial(make_gif, spec, int(k), settings), file_name=f"{stem}.gif",
+            "Download GIF", data=partial(make_gif, spec, last, settings), file_name=f"{stem}.gif",
             mime="image/gif", icon=":material/gif_box:", type="primary", on_click="ignore", width="stretch",
         )
     with b2:
         st.download_button(
-            "Download MP4", data=partial(make_mp4, spec, int(k), settings), file_name=f"{stem}.mp4",
+            "Download MP4", data=partial(make_mp4, spec, last, settings), file_name=f"{stem}.mp4",
             mime="video/mp4", icon=":material/movie:", type="primary", on_click="ignore", width="stretch",
         )
