@@ -130,7 +130,7 @@ with st.sidebar:
                               help="Removes hand wobble before the transform (% of outline length).")
 
     st.header("Epicycles", divider="gray")
-    k = st.select_slider("Number of circles", K_OPTIONS, value=20, key="k",
+    k = st.select_slider("Number of circles", K_OPTIONS, value=300, key="k",
                          help="Up to 2000. Steps get coarser above 30 circles.")
     order = st.segmented_control(
         "Chain order", ["size", "frequency"], default="size", required=True,
@@ -140,7 +140,7 @@ with st.sidebar:
     )
     progressive = st.toggle("Progressive mode", value=True,
                             help="Start with few circles and add more after every full drawing.")
-    step = st.segmented_control("Circles added per cycle", [1, 5, 10, 20], default=1, required=True,
+    step = st.segmented_control("Circles added per cycle", [1, 5, 10, 20], default=5, required=True,
                                 disabled=not progressive)
     speed = st.slider("Drawing speed", 1, 10, 5, help="5 = one full drawing in about 6 seconds.")
 
