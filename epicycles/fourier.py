@@ -79,6 +79,15 @@ def transform(points: np.ndarray) -> Spectrum:
     return Spectrum(coeffs=c[order], freqs=f[order], target=points)
 
 
+def switch_off(spec: Spectrum, off) -> Spectrum:
+    """The same spectrum with the circles of the given frequencies switched off (radius 0).
+    They keep their place in the chain, so the other circles stay as they were."""
+    off = np.isin(spec.freqs, np.asarray(list(off), dtype=int))
+    if not off.any():
+        return spec
+    return Spectrum(coeffs=np.where(off, 0, spec.coeffs), freqs=spec.freqs, target=spec.target)
+
+
 def reconstruct(spec: Spectrum, k: int, n: int | None = None) -> np.ndarray:
     """The curve drawn by the k largest epicycles, sampled at n evenly spaced times."""
     n = n or len(spec.target)
@@ -114,10 +123,11 @@ def _filled_mask(points: np.ndarray, size: int = IOU_RASTER) -> np.ndarray:
     return mask.astype(bool)
 
 
-def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER) -> dict[str, float]:
-    """Four ways to say how well k epicycles replicate the outline."""
+def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER, off=()) -> dict[str, float]:
+    """Four ways to say how well k epicycles replicate the outline, with the frequencies in
+    `off` switched off."""
     target = spec.target
-    recon = reconstruct(spec, k)
+    recon = reconstruct(switch_off(spec, off), k)
     diag = float(np.hypot(*np.ptp(target, axis=0)))
     # thinned point sets keep this fast at 4096 samples (about 2 million distances each way);
     # distances are to the nearest sample, not the curve between samples, hence "approximate"
@@ -126,7 +136,8 @@ def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER) -> dict[str, 
     power = np.abs(spec.coeffs) ** 2
     nonzero = spec.freqs != 0
     total = power[nonzero].sum()
-    used = power[:k][nonzero[:k]].sum()
+    on = nonzero & ~np.isin(spec.freqs, np.asarray(list(off), dtype=int))
+    used = power[:k][on[:k]].sum()
     m_t, m_r = _filled_mask(target, iou_raster), _filled_mask(recon, iou_raster)
     union = np.logical_or(m_t, m_r).sum()
     return {

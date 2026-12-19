@@ -26,6 +26,8 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 - Drawing speed, target outline on/off with opacity (default 50%), circles, radius lines,
   and a zoom that follows the pen tip
 - Smoothing slider for uploads and drawings
+- Switch individual circles (frequencies) off to see what each one adds; applies to the
+  animation, the measures, the charts and the exports
 - Accuracy: symmetric mean distance, approximate Hausdorff distance, energy captured and area
   overlap (IoU, measured on a 400 × 400 raster, so it depends on that resolution),
   a comparison table (1–2000 circles), an accuracy-vs-circles chart and a circle-size chart

@@ -283,3 +283,26 @@ def test_mp4_duration_is_what_is_reported(seconds, stages, tmp_path):
     timing = gif_export.video_timing(seconds, len(gif_stages(k, stages)))
     assert np.isclose(timing.drawing, seconds)
     assert n_frames == round(timing.total * gif_export.VIDEO_FPS)
+
+
+# --------------------------------------------------------------------------- circles switched off
+def test_switching_a_frequency_off_removes_exactly_that_term():
+    z = tone(3, amp=0.7) + tone(-5, amp=0.2) + tone(1, amp=0.1)
+    spec = fourier.transform(as_points(z))
+    off = fourier.switch_off(spec, [-5])
+    assert np.array_equal(off.freqs, spec.freqs)  # every circle keeps its place in the chain
+    assert off.coeffs[1] == 0 and np.allclose(off.coeffs[[0, 2]], spec.coeffs[[0, 2]])
+    assert np.allclose(fourier.reconstruct(off, 3), as_points(tone(3, amp=0.7) + tone(1, amp=0.1)))
+    assert fourier.switch_off(spec, []) is spec
+
+
+def test_switched_off_circles_in_the_measures():
+    spec = fourier.transform(fourier.prepare(shapes.heart()))
+    k = 30
+    biggest, outside = int(spec.freqs[0]), int(spec.freqs[k + 5])
+    on, off = fourier.accuracy(spec, k), fourier.accuracy(spec, k, off=[biggest])
+    assert off["mean_dev"] > on["mean_dev"] and off["iou"] < on["iou"]
+    power = np.abs(spec.coeffs) ** 2
+    lost = 100 * power[0] / power[spec.freqs != 0].sum()
+    assert np.isclose(on["energy"] - off["energy"], lost)
+    assert fourier.accuracy(spec, k, off=[outside]) == on  # not among the k in use: no change

@@ -63,9 +63,9 @@ def spectrum(points: np.ndarray) -> fourier.Spectrum:
 
 
 @st.cache_data(show_spinner=False, max_entries=30)
-def accuracy_rows(points: np.ndarray, ks: tuple[int, ...]) -> pd.DataFrame:
+def accuracy_rows(points: np.ndarray, ks: tuple[int, ...], off: tuple[int, ...] = ()) -> pd.DataFrame:
     spec = fourier.transform(points)
-    rows = [{"Circles": k, **fourier.accuracy(spec, k)} for k in ks]
+    rows = [{"Circles": k, **fourier.accuracy(spec, k, off=off)} for k in ks]
     return pd.DataFrame(rows)
 
 
@@ -227,35 +227,59 @@ if points is None:
     st.stop()
 
 spec = spectrum(points)
+figure_id = f"{source}|{figure}|{hash(points.tobytes())}"
+anim = st.container()  # the animation goes here, above the on/off control it depends on
+
+# ---- circles switched off
+with st.expander("Switch circles off", icon=":material/tune:"):
+    radius = {int(f): float(abs(c)) for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES],
+                                                      spec.coeffs[: fourier.MAX_EPICYCLES])}
+    off = st.multiselect(
+        "Circles switched off", list(radius), key=f"off_{figure_id}",
+        format_func=lambda f: f"{f:+d} turns, radius {radius[f]:.4f}",
+        placeholder="None: every circle is on",
+        help="Listed largest first, by frequency (turns per drawing; negative = clockwise). A switched-off "
+        "circle keeps its place in the chain with radius 0, so you see the figure without that "
+        "frequency. Only circles among the ones in use make a difference.",
+    )
+    off = tuple(sorted(off))
+    in_use = set(spec.freqs[:k].tolist())
+    if off:
+        n_used = sum(f in in_use for f in off)
+        st.caption(f"{n_used} of the {k} circles in use switched off."
+                   + (f" {len(off) - n_used} more are outside the {k} in use." if n_used < len(off) else ""))
+spec_on = fourier.switch_off(spec, off)
+
 terms = [[int(f), round(float(c.real), 6), round(float(c.imag), 6)]
-         for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES], spec.coeffs[: fourier.MAX_EPICYCLES])]
+         for f, c in zip(spec_on.freqs[: fourier.MAX_EPICYCLES], spec_on.coeffs[: fourier.MAX_EPICYCLES])]
 target = points[::2].round(5).tolist()  # 2048 points are plenty for the faint outline
-sig = f"{source}|{figure}|{hash(points.tobytes())}"
+sig = f"{figure_id}|{off}"
 
 # ---- the animation
-epicycle_canvas({
-    "sig": sig,
-    "terms": terms,
-    "target": target,
-    "k": int(k),
-    "order": order,
-    "progressive": bool(progressive),
-    "step": int(step),
-    "cycleSeconds": 30.0 / speed,
-    "showOutline": bool(show_outline),
-    "outlineAlpha": opacity / 100.0,
-    "showCircles": bool(show_circles),
-    "showArrows": bool(show_arrows),
-    "follow": bool(follow),
-    "zoom": float(zoom),
-    "christmas": christmas,
-    "snow": bool(snow),
-    "height": 640,
-})
+with anim:
+    epicycle_canvas({
+        "sig": sig,
+        "terms": terms,
+        "target": target,
+        "k": int(k),
+        "order": order,
+        "progressive": bool(progressive),
+        "step": int(step),
+        "cycleSeconds": 30.0 / speed,
+        "showOutline": bool(show_outline),
+        "outlineAlpha": opacity / 100.0,
+        "showCircles": bool(show_circles),
+        "showArrows": bool(show_arrows),
+        "follow": bool(follow),
+        "zoom": float(zoom),
+        "christmas": christmas,
+        "snow": bool(snow),
+        "height": 640,
+    })
 
 # ---- accuracy for the chosen number of circles
-acc = fourier.accuracy(spec, k)
-st.subheader(f"Accuracy with {k} circles")
+acc = fourier.accuracy(spec, k, off=off)
+st.subheader(f"Accuracy with {k} circles" + (f", {len(off)} switched off" if off else ""))
 with st.container(horizontal=True):
     for key in ("mean_dev", "hausdorff", "energy", "iou"):
         st.metric(fourier.METRIC_LABELS[key], f"{acc[key]:.2f} %", help=fourier.METRIC_HELP[key],
@@ -267,7 +291,7 @@ tab_table, tab_curve, tab_spec, tab_gif = st.tabs(
 
 with tab_table:
     ks = tuple(sorted(set(TABLE_KS) | {int(k)}))
-    table = accuracy_rows(points, ks)
+    table = accuracy_rows(points, ks, off)
     table.insert(1, "Current", table["Circles"] == k)
     st.dataframe(
         table, hide_index=True,
@@ -292,7 +316,7 @@ with tab_table:
 with tab_curve:
     curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(fourier.MAX_EPICYCLES), 40)).astype(int)).tolist())
                             | {int(k)}))
-    curve = accuracy_rows(points, curve_ks).rename(columns=fourier.METRIC_LABELS)
+    curve = accuracy_rows(points, curve_ks, off).rename(columns=fourier.METRIC_LABELS)
     st.echarts_chart(
         {
             "legend": {},
@@ -316,17 +340,20 @@ with tab_spec:
     amp = np.abs(spec.coeffs)
     used_mask = np.zeros(len(amp), bool)
     used_mask[:k] = True
+    off_mask = np.isin(spec.freqs, list(off))
     window = np.abs(spec.freqs) <= 60
-    df = pd.DataFrame({"Frequency": spec.freqs[window], "amp": amp[window], "used": used_mask[window]})
+    df = pd.DataFrame({"Frequency": spec.freqs[window], "amp": amp[window], "used": used_mask[window],
+                       "off": off_mask[window]})
     df = df.sort_values("Frequency")
-    df["In use"] = np.where(df["used"], df["amp"], np.nan)
-    df["Not in use"] = np.where(df["used"], np.nan, df["amp"])
+    df["In use"] = np.where(df["used"] & ~df["off"], df["amp"], np.nan)
+    df["Not in use"] = np.where(df["used"] | df["off"], np.nan, df["amp"])
+    df["Switched off"] = np.where(df["off"], df["amp"], np.nan)
     df["Frequency"] = df["Frequency"].astype(str)
     st.echarts_chart(
         {
             "legend": {},
             "tooltip": {"trigger": "axis", "valueFormatter": "%.4f"},
-            "dataset": {"source": df[["Frequency", "In use", "Not in use"]]},
+            "dataset": {"source": df[["Frequency", "In use", "Not in use", "Switched off"]]},
             "xAxis": {"type": "category", "name": "Turns per drawing"},
             "yAxis": {"type": "value", "name": "Radius"},
             "series": [
@@ -334,6 +361,8 @@ with tab_spec:
                  "itemStyle": {"color": "#ffd166"}},
                 {"type": "bar", "stack": "a", "name": "Not in use",
                  "encode": {"x": "Frequency", "y": "Not in use"}, "itemStyle": {"color": "#6b6b78"}},
+                {"type": "bar", "stack": "a", "name": "Switched off",
+                 "encode": {"x": "Frequency", "y": "Switched off"}, "itemStyle": {"color": "#ff4d5e"}},
             ],
         },
         height=360, key="spectrum",
@@ -405,15 +434,16 @@ with tab_gif:
                     seconds=float(seconds), stages=used[:-1])
     last = used[-1]
     safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
-    stem = f"fourier_{safe}_{last}_circles{'_progressive' if len(used) > 1 else ''}"
+    stem = (f"fourier_{safe}_{last}_circles{'_progressive' if len(used) > 1 else ''}"
+            f"{f'_{len(off)}_off' if off else ''}")
     b1, b2, _ = st.columns([1, 1, 1])
     with b1:
         st.download_button(
-            "Download GIF", data=partial(make_gif, spec, last, settings), file_name=f"{stem}.gif",
+            "Download GIF", data=partial(make_gif, spec_on, last, settings), file_name=f"{stem}.gif",
             mime="image/gif", icon=":material/gif_box:", type="primary", on_click="ignore", width="stretch",
         )
     with b2:
         st.download_button(
-            "Download MP4", data=partial(make_mp4, spec, last, settings), file_name=f"{stem}.mp4",
+            "Download MP4", data=partial(make_mp4, spec_on, last, settings), file_name=f"{stem}.mp4",
             mime="video/mp4", icon=":material/movie:", type="primary", on_click="ignore", width="stretch",
         )
