@@ -18,17 +18,21 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
   J. Fourier and a puzzled geologist) and 7 Christmas figures, among them a sleigh with reindeer
   (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
-  **Edges** (all edges joined into one path), with a preview of the extracted outline
-- Draw your own figure on a pad
+  **Edges** (all edges joined into one path), with a preview of the extracted outline;
+  up to 15 MB and 40 megapixels, 8- or 16-bit
+- Draw your own figure on a pad (separate strokes are joined by short bridges, not end to start)
 - 1–2000 circles (default 300; outlines have 4096 points), chained by size (default) or by frequency
 - Progressive mode (default on): adds 1, 5 (default), 10 or 20 circles after each full drawing
 - Drawing speed, target outline on/off with opacity (default 50%), circles, radius lines,
   and a zoom that follows the pen tip
 - Smoothing slider for uploads and drawings
-- Accuracy: mean deviation, worst gap (Hausdorff), energy captured and area overlap (IoU),
+- Accuracy: symmetric mean distance, approximate Hausdorff distance, energy captured and area
+  overlap (IoU, measured on a 400 × 400 raster, so it depends on that resolution),
   a comparison table (1–2000 circles), an accuracy-vs-circles chart and a circle-size chart
-- GIF and MP4 export, optionally progressive (one cycle per chosen number of circles)
-- A short "How it works" explainer
+- GIF and MP4 export, optionally progressive (one cycle per chosen number of circles); the
+  chosen time is the drawing time, and the app shows the full playback length including pauses
+- "The mathematics behind the circles": the transform, the reconstruction and what each
+  coefficient means
 
 ## Folder layout
 

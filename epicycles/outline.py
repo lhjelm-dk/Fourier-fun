@@ -6,6 +6,8 @@ which are drawn as filled shapes on a mask first.
 
 from __future__ import annotations
 
+import io
+
 import cv2
 import numpy as np
 
@@ -74,15 +76,93 @@ def largest_outline(mask: np.ndarray) -> np.ndarray:
     return np.column_stack([c[:, 0], -c[:, 1]])
 
 
+# --------------------------------------------------------------------------- hand-drawn strokes
+def _resample_polyline(p: np.ndarray, spacing: float) -> np.ndarray:
+    """Points along an open polyline, about `spacing` apart, keeping both ends."""
+    seg = np.hypot(*np.diff(p, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    keep = np.concatenate([[True], seg > 1e-9])  # drop repeated points
+    p, s = p[keep], s[keep]
+    n = max(int(s[-1] / spacing), 1) + 1
+    t = np.linspace(0, s[-1], n)
+    return np.column_stack([np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])])
+
+
+def strokes_to_outline(strokes: list, aspect: float = 1.0, close_gap: float = 0.2) -> np.ndarray:
+    """Join hand-drawn strokes (points in 0..1 pad coordinates, y down) into one closed path, y up.
+
+    A stroke whose ends nearly meet (gap below close_gap of its own size) is a closed loop. Any
+    other stroke is walked there and back, so no straight line is drawn from its end to its start.
+    Separate strokes are then joined like image contours: by short bridges walked out and back,
+    never by a jump from the end of one stroke to the start of the next.
+    """
+    size = 1000.0  # work in pad pixels so join_contours' spacing applies
+    parts = []
+    for st in strokes:
+        p = np.asarray(st, float).reshape(-1, 2) * [aspect * size, size]
+        if len(p) < 2 or np.ptp(p, axis=0).max() < 1.0:
+            continue  # a dot, not a stroke
+        p = _resample_polyline(p, 2.0)
+        if len(p) < 3:
+            continue
+        diag = float(np.hypot(*np.ptp(p, axis=0)))
+        gap = float(np.hypot(*(p[-1] - p[0])))
+        parts.append(p if gap <= close_gap * diag else np.vstack([p, p[-2:0:-1]]))
+    if not parts:
+        raise ValueError("The drawing is too small: draw a larger shape.")
+    path = join_contours(parts)
+    return np.column_stack([path[:, 0], -path[:, 1]])
+
+
 # --------------------------------------------------------------------------- uploaded images
+MAX_UPLOAD_MB = 15  # file size
+MAX_PIXELS = 40_000_000  # width × height, checked before the image is decoded
+MAX_SIDE = 12_000
+
+
+def _to_8bit(img: np.ndarray) -> np.ndarray:
+    """Scale 16-bit or floating-point pixels to 0..255, keeping the full range of the format."""
+    if img.dtype == np.uint8:
+        return img
+    if img.dtype == np.uint16:
+        return (img.astype(np.float32) / 257.0).round().astype(np.uint8)
+    f = img.astype(np.float32)
+    top = 1.0 if f.max() <= 1.0 else float(f.max())  # float images are 0..1, or else use their max
+    return np.clip(f / top * 255.0, 0, 255).round().astype(np.uint8)
+
+
+def check_image_size(image_bytes: bytes) -> tuple[int, int]:
+    """Refuse files and images that are too large, reading only the header. Returns (width, height)."""
+    from PIL import Image, UnidentifiedImageError
+
+    if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise ValueError(f"The file is larger than {MAX_UPLOAD_MB} MB: please use a smaller image.")
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as im:
+            w, h = im.size
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise ValueError("Could not read the image (or it is far too large).") from None
+    if w * h > MAX_PIXELS or max(w, h) > MAX_SIDE:
+        raise ValueError(f"The image is {w} × {h} pixels; the limit is {MAX_SIDE} pixels a side and "
+                         f"{MAX_PIXELS // 1_000_000} megapixels. Please scale it down.")
+    return w, h
+
+
 def load_gray(image_bytes: bytes, max_side: int = 700) -> np.ndarray:
+    """8-bit grayscale picture, at most max_side pixels a side. Handles 8- and 16-bit images,
+    grayscale or colour, with or without transparency (transparent counts as white)."""
+    check_image_size(image_bytes)
     arr = np.frombuffer(image_bytes, np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_UNCHANGED)
     if img is None:
         raise ValueError("Could not read the image.")
+    img = _to_8bit(img)
+    if img.ndim == 3 and img.shape[2] == 2:  # grayscale + alpha
+        g, a = img[:, :, 0], img[:, :, 1]
+        img = np.dstack([g, g, g, a])
     if img.ndim == 3 and img.shape[2] == 4:  # transparent background counts as white
         alpha = img[:, :, 3:4].astype(float) / 255.0
-        img = (img[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)
+        img = (img[:, :, :3] * alpha + 255 * (1 - alpha)).round().astype(np.uint8)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     scale = max_side / max(gray.shape)
     if scale < 1:

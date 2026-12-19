@@ -321,7 +321,7 @@ function redraw(s) {
     ctx.stroke()
   }
   const n = s.strokes.reduce((a, b) => a + b.length, 0)
-  s.msg.textContent = n ? `${s.strokes.length} stroke(s), ${n} points` : "Draw one closed shape. Several strokes are joined in order."
+  s.msg.textContent = n ? `${s.strokes.length} stroke(s), ${n} points` : "Draw a shape. Separate strokes are joined by short lines drawn out and back."
 }
 
 function resize(s) {

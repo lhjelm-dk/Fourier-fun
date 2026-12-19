@@ -104,26 +104,30 @@ def _nearest(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return out
 
 
-def _filled_mask(points: np.ndarray, size: int = 400) -> np.ndarray:
+IOU_RASTER = 400  # pixels per side of the grid the filled shapes are drawn on for IoU
+
+
+def _filled_mask(points: np.ndarray, size: int = IOU_RASTER) -> np.ndarray:
     pix = ((points + 1.15) / 2.3 * size).round().astype(np.int32)
     mask = np.zeros((size, size), np.uint8)
     cv2.fillPoly(mask, [pix.reshape(-1, 1, 2)], 1)
     return mask.astype(bool)
 
 
-def accuracy(spec: Spectrum, k: int) -> dict[str, float]:
+def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER) -> dict[str, float]:
     """Four ways to say how well k epicycles replicate the outline."""
     target = spec.target
     recon = reconstruct(spec, k)
     diag = float(np.hypot(*np.ptp(target, axis=0)))
-    # thinned point sets keep this fast at 4096 samples (about 2 million distances each way)
+    # thinned point sets keep this fast at 4096 samples (about 2 million distances each way);
+    # distances are to the nearest sample, not the curve between samples, hence "approximate"
     d_tr = _nearest(target[::4], recon[::2])
     d_rt = _nearest(recon[::4], target[::2])
     power = np.abs(spec.coeffs) ** 2
     nonzero = spec.freqs != 0
     total = power[nonzero].sum()
     used = power[:k][nonzero[:k]].sum()
-    m_t, m_r = _filled_mask(target), _filled_mask(recon)
+    m_t, m_r = _filled_mask(target, iou_raster), _filled_mask(recon, iou_raster)
     union = np.logical_or(m_t, m_r).sum()
     return {
         "mean_dev": 100.0 * 0.5 * (d_tr.mean() + d_rt.mean()) / diag,
@@ -134,19 +138,23 @@ def accuracy(spec: Spectrum, k: int) -> dict[str, float]:
 
 
 METRIC_LABELS = {
-    "mean_dev": "Mean deviation",
-    "hausdorff": "Worst gap (Hausdorff)",
+    "mean_dev": "Symmetric mean distance",
+    "hausdorff": "Approximate Hausdorff distance",
     "energy": "Energy captured",
     "iou": "Area overlap (IoU)",
 }
 
 METRIC_HELP = {
-    "mean_dev": "Average distance between the drawn curve and the target outline, as a % of the "
-    "outline's size (bounding-box diagonal). Lower is better.",
-    "hausdorff": "The single largest gap between the drawn curve and the target, as a % of the "
-    "outline's size. Lower is better; it catches spikes that the average hides.",
+    "mean_dev": "Average distance from the drawn curve to the target and from the target to the drawn "
+    "curve (the mean of both directions), as a % of the outline's size (bounding-box diagonal). "
+    "Lower is better.",
+    "hausdorff": "The largest gap between the drawn curve and the target, as a % of the outline's size. "
+    "Lower is better; it catches spikes that the average hides. Approximate: measured between "
+    "sampled points (about 1000 against 2000), not the continuous curves.",
     "energy": "Share of the outline's total Fourier power (sum of squared circle radii) held by "
     "the circles in use. Higher is better.",
-    "iou": "Filled area shared by drawn curve and target divided by the area of either "
-    "(intersection over union). Higher is better.",
+    "iou": f"Filled area shared by drawn curve and target divided by the area of either "
+    f"(intersection over union). Higher is better. Both shapes are rasterised on a "
+    f"{IOU_RASTER} × {IOU_RASTER} pixel grid, so the value depends on that resolution: "
+    f"thin details and small errors count for less than a pixel.",
 }

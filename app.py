@@ -13,7 +13,7 @@ import streamlit as st
 
 from epicycles import fourier, outline, shapes
 from epicycles.components import drawing_pad, epicycle_canvas
-from epicycles.gif_export import render_gif, render_mp4
+from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
 
@@ -54,8 +54,7 @@ def upload_points(data: bytes, mode: str, threshold: int | None, invert: bool, l
 
 
 def drawing_points(strokes: list, aspect: float, smoothing: float) -> np.ndarray:
-    pts = np.vstack([np.asarray(s, float) for s in strokes])
-    return fourier.prepare(np.column_stack([pts[:, 0] * aspect, -pts[:, 1]]), smoothing)
+    return fourier.prepare(outline.strokes_to_outline(strokes, aspect), smoothing)
 
 
 @st.cache_data(show_spinner=False, max_entries=30)
@@ -107,11 +106,15 @@ with st.sidebar:
         figure = st.selectbox("Christmas figure", list(shapes.CHRISTMAS), key="fig_xmas")
     elif source == "Upload":
         figure = "Uploaded image"
-        upload = st.file_uploader("Image", type=["png", "jpg", "jpeg", "webp", "bmp"])
+        upload = st.file_uploader("Image", type=["png", "jpg", "jpeg", "webp", "bmp"],
+                                  max_upload_size=outline.MAX_UPLOAD_MB,
+                                  help=f"Up to {outline.MAX_UPLOAD_MB} MB and "
+                                  f"{outline.MAX_PIXELS // 1_000_000} megapixels; 8- or 16-bit.")
         mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
                                     required=True,
                                     help="Silhouette: the largest dark shape on a light background. "
-                                    "Edges: all edges found, joined into one path.")
+                                    "Edges: all edges found, joined into one path by connecting lines "
+                                    "that the circles must draw too.")
         threshold, invert, low, high = None, False, 50, 150
         if mode == "Silhouette":
             auto = st.toggle("Automatic threshold", value=True)
@@ -159,24 +162,32 @@ st.title("Fourier epicycle drawing")
 st.caption("Spinning circles chained tip to tail redraw a figure. Each circle is one term of the "
            "discrete Fourier transform of the outline.")
 
-with st.expander("How it works", icon=":material/school:"):
+with st.expander("The mathematics behind the circles", icon=":material/function:"):
     st.markdown(
-        "Walk once around the outline and write every point as a complex number "
-        "$z_n = x_n + i\\,y_n$ for $n = 0 \\dots N-1$ (here $N = 4096$). "
-        "The discrete Fourier transform turns these points into $N$ coefficients:"
+        "The outline is sampled at $N = 4096$ points, evenly spaced along its length, and each "
+        "point is written as a complex number:"
     )
-    st.latex(r"c_k = \frac{1}{N}\sum_{n=0}^{N-1} z_n\, e^{-2\pi i k n / N}")
+    st.latex(r"z_n = x_n + i\,y_n, \qquad n = 0, 1, \dots, N-1")
+    st.markdown("The discrete Fourier transform of these points gives $N$ coefficients:")
+    st.latex(r"c_k = \frac{1}{N}\sum_{n=0}^{N-1} z_n\, e^{-i 2\pi k n / N}")
     st.markdown(
-        "Each coefficient is a **circle**: radius $|c_k|$, turning $k$ times per drawing "
-        "(negative $k$ = clockwise), starting at angle $\\arg c_k$. Adding them up gives back the outline:"
+        "with frequencies $k = -N/2, \\dots, -1, 0, 1, \\dots, N/2 - 1$, positive and negative. "
+        "Adding the terms back up reconstructs the outline, with $t$ running from 0 to 1 once "
+        "round the figure:"
     )
-    st.latex(r"z(t) = \sum_k c_k\, e^{2\pi i k t}, \qquad 0 \le t < 1")
+    st.latex(r"z(t) = \sum_k c_k\, e^{i 2\pi k t}")
     st.markdown(
-        "Put the circles tip to tail and the last tip traces $z(t)$. The app uses the **largest** "
-        "circles first: a few big ones give the rough shape, and many small ones add the fine detail. "
-        "Sharp corners and thin spikes need many circles, which is why a star converges slowly and "
-        "a heart quickly. Figures made of several parts (islands, letters) are joined by short "
-        "bridges that are walked out and back, so every figure is one closed curve."
+        "- Each coefficient $c_k$ is one **frequency component**, drawn as one circle.\n"
+        "- Its magnitude $|c_k|$ is the circle's **radius**.\n"
+        "- Its phase $\\arg c_k$ is the **starting angle** of the radius line.\n"
+        "- Its frequency $k$ is the **speed and direction**: $|k|$ turns per drawing, "
+        "anticlockwise for $k > 0$, clockwise for $k < 0$ ($k = 0$ is the fixed centre).\n"
+        "- Chained tip to tail, the **end of the last radius** traces $z(t)$.\n\n"
+        "With all $N$ terms, $z(n/N) = z_n$ exactly. The app uses the circles with the **largest** "
+        "radii first: a few give the rough shape, many small ones add the detail. Figures made of "
+        "several parts (islands, letters, separate strokes) are joined into one closed path by short "
+        "connecting lines walked out and back; the circles draw these too, so they cost extra circles "
+        "and show as thin spurs at low counts."
     )
 
 # ---- get the outline
@@ -192,6 +203,9 @@ elif source == "Upload":
             points, preview, used = upload_points(upload.getvalue(), mode, threshold, invert, low, high,
                                                   smoothing)
             with st.expander("Extracted outline", expanded=True, icon=":material/image:"):
+                if mode == "Edges":
+                    st.caption("Separate edges are joined by connecting lines walked out and back. "
+                               "The circles draw these too, which can affect the reconstruction.")
                 c1, c2 = st.columns(2)
                 c1.image(upload.getvalue(), caption="Your picture", width="stretch")
                 c2.image(preview, caption="Outline the circles will draw" +
@@ -271,8 +285,9 @@ with tab_table:
                                                    min_value=0, max_value=100, help=fourier.METRIC_HELP["iou"]),
         },
     )
-    st.caption("Deviation and worst gap: lower is better (% of the figure's size). "
-               "Energy and overlap: higher is better.")
+    st.caption("Mean and Hausdorff distance: lower is better (% of the figure's size). "
+               "Energy and overlap: higher is better. Overlap (IoU) is measured on "
+               f"{fourier.IOU_RASTER} × {fourier.IOU_RASTER} pixel rasters, so it depends on that resolution.")
 
 with tab_curve:
     curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(fourier.MAX_EPICYCLES), 40)).astype(int)).tolist())
@@ -368,14 +383,20 @@ with tab_gif:
     if gif_prog and skipped:
         st.caption(f"Left out: {', '.join(skipped)} (stages must be whole numbers from 1 to "
                    f"{fourier.MAX_EPICYCLES}).")
-    seconds = st.slider("Duration, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
-                        help="Drawing time for the whole animation, shared equally between the stages.")
+    seconds = st.slider("Drawing time, seconds", 2, 60, 20 if gif_prog else 8, key=f"gif_secs_{gif_prog}",
+                        help="Time spent drawing, shared equally between the stages. The finished drawing "
+                        "is held briefly after each stage, so the video plays a little longer.")
     used = sorted(stages) if gif_prog and stages else [int(k)]
+    n_stages = len(gif_stages(used[-1], used[:-1]))
+    t_gif, t_mp4 = gif_timing(seconds, n_stages), video_timing(seconds, n_stages)
+    length = (f"{t_mp4.total:.1f} s" if abs(t_gif.total - t_mp4.total) < 0.25
+              else f"GIF {t_gif.total:.1f} s, MP4 {t_mp4.total:.1f} s")
+    detail = f"{t_mp4.drawing:.1f} s drawing + {t_mp4.pauses:.1f} s pauses"
     if len(used) > 1:
         st.markdown(f"**{len(used)} stages**: " + ", ".join(str(m) for m in used)
-                    + f" circles, about {seconds} seconds.")
+                    + f" circles. Plays for **{length}** ({detail}).")
     else:
-        st.markdown(f"One full drawing with **{used[0]} circles**, about {seconds} seconds.")
+        st.markdown(f"One full drawing with **{used[0]} circles**. Plays for **{length}** ({detail}).")
     st.caption("GIF: 600 × 600 pixels, plays anywhere. MP4: 720 × 720 pixels, H.264 video, much smaller and "
                "smoother; best for LinkedIn and other social media. Many circles or a long duration can "
                "take up to a minute to make.")
