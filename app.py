@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from epicycles import fourier, outline, shapes, svg
+from epicycles import fourier, geojson, outline, shapes, svg
 from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
@@ -49,8 +49,10 @@ def preset_points(name: str) -> np.ndarray:
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
-def svg_points(data: bytes, mode: str, smoothing: float) -> tuple[np.ndarray, np.ndarray]:
-    raw, preview = svg.svg_outline(data, "fill" if mode == "Filled shape" else "paths")
+def vector_points(data: bytes, kind: str, mode: str, smoothing: float) -> tuple[np.ndarray, np.ndarray]:
+    """Outline from an SVG or GeoJSON file (kind "svg" or "geojson")."""
+    found = svg.read_svg(data) if kind == "svg" else geojson.read_geojson(data)
+    raw, preview = svg.shapes_outline(found, "fill" if mode == "Filled shape" else "paths")
     return fourier.prepare(raw, smoothing), preview
 
 
@@ -121,20 +123,25 @@ with st.sidebar:
         figure = st.selectbox("Christmas figure", list(shapes.CHRISTMAS), key="fig_xmas")
     elif source == "Upload":
         figure = "Uploaded image"
-        upload = st.file_uploader("Image or SVG", type=["png", "jpg", "jpeg", "webp", "bmp", "svg"],
+        upload = st.file_uploader("Image, SVG or GeoJSON",
+                                  type=["png", "jpg", "jpeg", "webp", "bmp", "svg", "geojson", "json"],
                                   max_upload_size=outline.MAX_UPLOAD_MB,
                                   help=f"Pictures: up to {outline.MAX_UPLOAD_MB} MB and "
                                   f"{outline.MAX_PIXELS // 1_000_000} megapixels, 8- or 16-bit. "
-                                  "SVG: vector drawings give an exact outline, with no pixel edges.")
-        is_svg = upload is not None and upload.name.lower().endswith(".svg")
+                                  "SVG: vector drawings give an exact outline, with no pixel edges. "
+                                  "GeoJSON: maps (countries, regions, coastlines) in longitude/latitude.")
+        name = upload.name.lower() if upload is not None else ""
+        vector = "svg" if name.endswith(".svg") else "geojson" if name.endswith((".geojson", ".json")) else None
+        is_svg = vector is not None
         threshold, invert, low, high = None, False, 50, 150
         if is_svg:
             mode = st.segmented_control(
                 "Outline from", ["Filled shape", "Paths as drawn"], default="Filled shape", required=True,
                 key="svg_mode",
-                help="Filled shape: all filled shapes merged, and their outer border traced (logos, "
-                "silhouettes, maps made of regions). Paths as drawn: the lines exactly as drawn, for line "
-                "drawings. Separate parts are joined by connecting lines that the circles must draw too.")
+                help="Filled shape: all filled shapes (or map areas) merged, and their outer border traced: "
+                "logos, silhouettes, countries made of regions. Paths as drawn: the lines exactly as drawn, "
+                "including inner borders and map lines such as rivers. Separate parts are joined by "
+                "connecting lines that the circles must draw too.")
         else:
             mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
                                         required=True,
@@ -222,15 +229,16 @@ if source in ("Figures", "Christmas"):
     points = preset_points(figure)
 elif source == "Upload":
     if upload is None:
-        st.info("Upload a picture or an SVG in the sidebar. Logos, silhouettes and simple drawings on a "
-                "plain background work best; an SVG gives the most precise outline.", icon=":material/upload:")
+        st.info("Upload a picture, an SVG or a GeoJSON map in the sidebar. Logos, silhouettes and simple "
+                "drawings on a plain background work best; SVG and GeoJSON give the most precise outlines.",
+                icon=":material/upload:")
     elif is_svg:
         try:
-            points, preview = svg_points(upload.getvalue(), mode, smoothing)
+            points, preview = vector_points(upload.getvalue(), vector, mode, smoothing)
             with st.expander("Extracted outline", expanded=True, icon=":material/image:"):
                 c1, _ = st.columns(2)
-                c1.image(preview, caption="Shapes found in the SVG (grey) and the outline the circles "
-                         "will draw (gold)", width="stretch")
+                c1.image(preview, caption=f"Shapes found in the {'SVG' if vector == 'svg' else 'GeoJSON'} "
+                         "(grey) and the outline the circles will draw (gold)", width="stretch")
         except ValueError as err:
             st.error(str(err), icon=":material/error:")
     else:

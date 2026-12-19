@@ -403,3 +403,68 @@ def test_svg_refuses_bad_files():
         svg.read_svg(svg_doc("<text>hello</text>"))
     with pytest.raises(ValueError, match="MB"):
         svg.read_svg(b" " * (outline.MAX_UPLOAD_MB * 1024 * 1024 + 1))
+
+
+# --------------------------------------------------------------------------- GeoJSON upload
+from epicycles import geojson  # noqa: E402
+import json  # noqa: E402
+
+
+def geo(obj) -> bytes:
+    return json.dumps(obj).encode()
+
+
+def square(lon0, lat0, size=1.0):
+    return [[lon0, lat0], [lon0 + size, lat0], [lon0 + size, lat0 + size], [lon0, lat0 + size], [lon0, lat0]]
+
+
+def test_geojson_feature_collection_and_kinds():
+    data = geo({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [square(10, 50)]}},
+        {"type": "Feature", "properties": {}, "geometry": {
+            "type": "MultiPolygon", "coordinates": [[square(13, 50)], [square(16, 50, 0.5)]]}},
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0, 0]}},  # ignored
+        {"type": "Feature", "geometry": {"type": "GeometryCollection", "geometries": [
+            {"type": "LineString", "coordinates": [[10, 52], [12, 53, 100]]}]}},  # height dropped
+    ]})
+    shapes = geojson.read_geojson(data)
+    assert [(f, s) for _, f, s in shapes] == [(True, False)] * 3 + [(False, True)]
+    raw, _ = svg.shapes_outline(shapes, "fill")  # three islands joined into one closed outline
+    raw_paths, _ = svg.shapes_outline(shapes, "paths")
+    assert np.isfinite(fourier.prepare(raw)).all() and np.isfinite(fourier.prepare(raw_paths)).all()
+
+
+def test_geojson_projection_is_equal_area_and_north_up():
+    # a 1° square at 60° N is half as wide as it is tall (cos 60° = 0.5), and north is at the top
+    (subs, _, _), = geojson.read_geojson(geo({"type": "Polygon", "coordinates": [square(10, 60)]}))
+    p = subs[0][0]
+    width, height = np.ptp(p[:, 0]), np.ptp(p[:, 1])
+    assert np.isclose(width / height, np.cos(np.radians(60.5)), atol=0.01)
+    north = p[np.argmax([lat for _, lat in square(10, 60)])]
+    assert north[1] == p[:, 1].min()  # y points down, as in SVG, so north has the smallest y
+
+
+def test_geojson_across_the_date_line_stays_together():
+    obj = {"type": "MultiPolygon", "coordinates": [[square(178, -17)], [square(-179.5, -17)]]}
+    shapes = geojson.read_geojson(geo(obj))
+    xs = np.concatenate([p[:, 0] for subs, _, _ in shapes for p, _ in subs])
+    assert np.ptp(xs) < 5  # about 3° wide, not 358°
+
+
+def test_geojson_real_country_matches_builtin():
+    rings = json.loads((Path(__file__).resolve().parents[1] / "data/countries/denmark.json").read_text())["rings"]
+    obj = {"type": "MultiPolygon", "coordinates": [[r] for r in rings.values()]}
+    raw, _ = svg.shapes_outline(geojson.read_geojson(geo(obj)), "fill")
+    mine = fourier.transform(fourier.prepare(raw))
+    builtin = fourier.transform(fourier.prepare(shapes.ALL["Denmark"]()))
+    # same projection and shape: the largest circles agree in size
+    assert np.allclose(np.abs(mine.coeffs[:3]), np.abs(builtin.coeffs[:3]), rtol=0.05)
+
+
+def test_geojson_refuses_bad_files():
+    with pytest.raises(ValueError, match="Could not read"):
+        geojson.read_geojson(b"{not json")
+    with pytest.raises(ValueError, match="points are not drawn"):
+        geojson.read_geojson(geo({"type": "Point", "coordinates": [1, 2]}))
+    with pytest.raises(ValueError, match="Bad coordinates"):
+        geojson.read_geojson(geo({"type": "Polygon", "coordinates": [[1, 2, 3]]}))

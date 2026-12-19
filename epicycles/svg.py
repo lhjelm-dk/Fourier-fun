@@ -375,7 +375,11 @@ def _frame(shapes, size: int, margin: float = 0.03):
 
 def svg_outline(data: bytes, mode: str = "fill") -> tuple[np.ndarray, np.ndarray]:
     """(outline k x 2, y up; RGB preview) from SVG bytes. mode: "fill" or "paths"."""
-    shapes = read_svg(data)
+    return shapes_outline(read_svg(data), mode)
+
+
+def shapes_outline(shapes, mode: str = "fill") -> tuple[np.ndarray, np.ndarray]:
+    """(outline k x 2, y up; RGB preview) from shapes as read_svg returns them (y down)."""
     if mode == "fill":
         shapes = [sh for sh in shapes if sh[1]]
         if not shapes:
