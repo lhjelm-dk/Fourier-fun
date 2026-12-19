@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from epicycles import fourier, outline, shapes
+from epicycles import fourier, outline, shapes, svg
 from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
@@ -46,6 +46,12 @@ SOURCE_ICONS = {
 @st.cache_data(show_spinner=False)
 def preset_points(name: str) -> np.ndarray:
     return fourier.prepare(shapes.ALL[name]())
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def svg_points(data: bytes, mode: str, smoothing: float) -> tuple[np.ndarray, np.ndarray]:
+    raw, preview = svg.svg_outline(data, "fill" if mode == "Filled shape" else "paths")
+    return fourier.prepare(raw, smoothing), preview
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -115,27 +121,38 @@ with st.sidebar:
         figure = st.selectbox("Christmas figure", list(shapes.CHRISTMAS), key="fig_xmas")
     elif source == "Upload":
         figure = "Uploaded image"
-        upload = st.file_uploader("Image", type=["png", "jpg", "jpeg", "webp", "bmp"],
+        upload = st.file_uploader("Image or SVG", type=["png", "jpg", "jpeg", "webp", "bmp", "svg"],
                                   max_upload_size=outline.MAX_UPLOAD_MB,
-                                  help=f"Up to {outline.MAX_UPLOAD_MB} MB and "
-                                  f"{outline.MAX_PIXELS // 1_000_000} megapixels; 8- or 16-bit.")
-        mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
-                                    required=True,
-                                    help="Silhouette: the largest dark shape on a light background. "
-                                    "Edges: all edges found, joined into one path by connecting lines "
-                                    "that the circles must draw too.")
+                                  help=f"Pictures: up to {outline.MAX_UPLOAD_MB} MB and "
+                                  f"{outline.MAX_PIXELS // 1_000_000} megapixels, 8- or 16-bit. "
+                                  "SVG: vector drawings give an exact outline, with no pixel edges.")
+        is_svg = upload is not None and upload.name.lower().endswith(".svg")
         threshold, invert, low, high = None, False, 50, 150
-        if mode == "Silhouette":
-            auto = st.toggle("Automatic threshold", value=True)
-            if not auto:
-                threshold = st.slider("Threshold", 0, 255, 128,
-                                      help="Pixels darker than this count as the object.")
-            invert = st.toggle("Invert (light object on dark background)", value=False)
+        if is_svg:
+            mode = st.segmented_control(
+                "Outline from", ["Filled shape", "Paths as drawn"], default="Filled shape", required=True,
+                key="svg_mode",
+                help="Filled shape: all filled shapes merged, and their outer border traced (logos, "
+                "silhouettes, maps made of regions). Paths as drawn: the lines exactly as drawn, for line "
+                "drawings. Separate parts are joined by connecting lines that the circles must draw too.")
         else:
-            low, high = st.slider("Edge thresholds", 0, 400, (50, 150),
-                                  help="Lower values find more (and fainter) edges.")
-        smoothing = st.slider("Smoothing", 0.0, 3.0, 0.3, 0.1,
-                              help="Removes pixel jaggedness before the transform (% of outline length).")
+            mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
+                                        required=True,
+                                        help="Silhouette: the largest dark shape on a light background. "
+                                        "Edges: all edges found, joined into one path by connecting lines "
+                                        "that the circles must draw too.")
+            if mode == "Silhouette":
+                auto = st.toggle("Automatic threshold", value=True)
+                if not auto:
+                    threshold = st.slider("Threshold", 0, 255, 128,
+                                          help="Pixels darker than this count as the object.")
+                invert = st.toggle("Invert (light object on dark background)", value=False)
+            else:
+                low, high = st.slider("Edge thresholds", 0, 400, (50, 150),
+                                      help="Lower values find more (and fainter) edges.")
+        smoothing = st.slider("Smoothing", 0.0, 3.0, 0.0 if is_svg else 0.3, 0.1, key=f"smooth_up_{is_svg}",
+                              help="Removes pixel jaggedness before the transform (% of outline length). "
+                              "SVG outlines are exact, so they need none.")
     else:
         figure = "Your drawing"
         smoothing = st.slider("Smoothing", 0.0, 3.0, 0.5, 0.1,
@@ -205,8 +222,17 @@ if source in ("Figures", "Christmas"):
     points = preset_points(figure)
 elif source == "Upload":
     if upload is None:
-        st.info("Upload a picture in the sidebar. Logos, silhouettes and simple drawings on a plain "
-                "background work best.", icon=":material/upload:")
+        st.info("Upload a picture or an SVG in the sidebar. Logos, silhouettes and simple drawings on a "
+                "plain background work best; an SVG gives the most precise outline.", icon=":material/upload:")
+    elif is_svg:
+        try:
+            points, preview = svg_points(upload.getvalue(), mode, smoothing)
+            with st.expander("Extracted outline", expanded=True, icon=":material/image:"):
+                c1, _ = st.columns(2)
+                c1.image(preview, caption="Shapes found in the SVG (grey) and the outline the circles "
+                         "will draw (gold)", width="stretch")
+        except ValueError as err:
+            st.error(str(err), icon=":material/error:")
     else:
         try:
             points, preview, used = upload_points(upload.getvalue(), mode, threshold, invert, low, high,

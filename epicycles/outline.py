@@ -22,32 +22,52 @@ def _resample_open(c: np.ndarray, spacing: float) -> np.ndarray:
     return np.column_stack([np.interp(t, s, closed[:, 0]), np.interp(t, s, closed[:, 1])])
 
 
+def _nearest_pair(a: np.ndarray, b: np.ndarray, stride: int = 1) -> tuple[float, int, int]:
+    """Closest pair between point sets a and b: (distance, index in a, index in b).
+    With stride > 1 only every stride-th point is compared (fast and close enough)."""
+    za = a[::stride, 0] + 1j * a[::stride, 1]
+    zb = b[::stride, 0] + 1j * b[::stride, 1]
+    best = (np.inf, 0, 0)
+    for s in range(0, len(za), 1024):
+        d = np.abs(za[s : s + 1024, None] - zb[None, :])
+        i, j = np.unravel_index(np.argmin(d), d.shape)
+        if d[i, j] < best[0]:
+            best = (float(d[i, j]), (s + i) * stride, j * stride)
+    return best
+
+
 def join_contours(contours: list[np.ndarray], spacing: float = 2.0) -> np.ndarray:
     """Join several closed contours into one closed path.
 
     The largest contour is the trunk. Each other contour is spliced in at its nearest point:
     the path walks across a short bridge, goes round the contour and walks back. The bridges are
     drawn twice (out and back), so the result is a single closed curve with no long jumps.
+    The nearest contour is joined first; each contour's nearest point on the path so far is
+    kept up to date as contours are added, instead of measured again from scratch.
     """
     parts = [_resample_open(c.reshape(-1, 2), spacing) for c in contours if len(c) >= 3]
     if not parts:
         raise ValueError("No outline found.")
     parts.sort(key=len, reverse=True)
+    stride = max(1, int(np.ceil(sum(len(p) for p in parts) / 8000)))  # thin out very large inputs
     path = parts[0]
     rest = parts[1:]
+    # for each remaining contour: (distance, nearest point on the path, index in the contour)
+    near = []
+    for part in rest:
+        d, i, j = _nearest_pair(path, part, stride)
+        near.append((d, path[i], j))
     while rest:
-        best = None
-        for idx, part in enumerate(rest):
-            zp = path[:, 0] + 1j * path[:, 1]
-            zc = part[:, 0] + 1j * part[:, 1]
-            d = np.abs(zp[:, None] - zc[None, :])
-            i, j = np.unravel_index(np.argmin(d), d.shape)
-            if best is None or d[i, j] < best[0]:
-                best = (d[i, j], idx, i, j)
-        _, idx, i, j = best
+        idx = min(range(len(rest)), key=lambda n: near[n][0])
+        _, anchor, j = near.pop(idx)
         part = np.roll(rest.pop(idx), -j, axis=0)
+        i = int(np.argmin(np.hypot(*(path - anchor).T)))
         loop = np.vstack([part, part[:1]])  # round the contour and back to its entry point
         path = np.vstack([path[: i + 1], loop, path[i:]])
+        for n, other in enumerate(rest):  # the new contour may now be the nearest point
+            d, i, jj = _nearest_pair(part, other, stride)
+            if d < near[n][0]:
+                near[n] = (d, part[i], jj)
     return path
 
 
@@ -88,30 +108,40 @@ def _resample_polyline(p: np.ndarray, spacing: float) -> np.ndarray:
     return np.column_stack([np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])])
 
 
-def strokes_to_outline(strokes: list, aspect: float = 1.0, close_gap: float = 0.2) -> np.ndarray:
-    """Join hand-drawn strokes (points in 0..1 pad coordinates, y down) into one closed path, y up.
+def paths_to_outline(paths: list, close_gap: float = 0.2, max_parts: int = 150) -> np.ndarray:
+    """Join open or closed paths (k x 2 points in pixel-sized units, y down) into one closed path, y up.
 
-    A stroke whose ends nearly meet (gap below close_gap of its own size) is a closed loop. Any
-    other stroke is walked there and back, so no straight line is drawn from its end to its start.
-    Separate strokes are then joined like image contours: by short bridges walked out and back,
-    never by a jump from the end of one stroke to the start of the next.
+    paths holds point arrays, or (points, closed) pairs. A path marked closed, or whose ends nearly
+    meet (gap below close_gap of its own size), is a loop. Any other path is walked there and
+    back, so no straight line is drawn from its end to its start. Separate paths are then joined
+    like image contours: by short bridges walked out and back, never end to start.
     """
-    size = 1000.0  # work in pad pixels so join_contours' spacing applies
     parts = []
-    for st in strokes:
-        p = np.asarray(st, float).reshape(-1, 2) * [aspect * size, size]
+    for item in paths:
+        pts, closed = item if isinstance(item, tuple) else (item, False)
+        p = np.asarray(pts, float).reshape(-1, 2)
         if len(p) < 2 or np.ptp(p, axis=0).max() < 1.0:
-            continue  # a dot, not a stroke
+            continue  # a dot, not a path
         p = _resample_polyline(p, 2.0)
         if len(p) < 3:
             continue
         diag = float(np.hypot(*np.ptp(p, axis=0)))
         gap = float(np.hypot(*(p[-1] - p[0])))
-        parts.append(p if gap <= close_gap * diag else np.vstack([p, p[-2:0:-1]]))
+        parts.append(p if closed or gap <= close_gap * diag else np.vstack([p, p[-2:0:-1]]))
     if not parts:
-        raise ValueError("The drawing is too small: draw a larger shape.")
-    path = join_contours(parts)
+        raise ValueError("The shape is too small or empty.")
+    parts.sort(key=len, reverse=True)
+    path = join_contours(parts[:max_parts])  # beyond this the joined path is mostly bridges
     return np.column_stack([path[:, 0], -path[:, 1]])
+
+
+def strokes_to_outline(strokes: list, aspect: float = 1.0) -> np.ndarray:
+    """Join hand-drawn strokes (points in 0..1 pad coordinates, y down) into one closed path, y up."""
+    size = 1000.0  # work in pad pixels so join_contours' spacing applies
+    try:
+        return paths_to_outline([np.asarray(st, float).reshape(-1, 2) * [aspect * size, size] for st in strokes])
+    except ValueError:
+        raise ValueError("The drawing is too small: draw a larger shape.") from None
 
 
 # --------------------------------------------------------------------------- uploaded images
@@ -131,12 +161,16 @@ def _to_8bit(img: np.ndarray) -> np.ndarray:
     return np.clip(f / top * 255.0, 0, 255).round().astype(np.uint8)
 
 
+def check_file_size(data: bytes) -> None:
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise ValueError(f"The file is larger than {MAX_UPLOAD_MB} MB: please use a smaller one.")
+
+
 def check_image_size(image_bytes: bytes) -> tuple[int, int]:
     """Refuse files and images that are too large, reading only the header. Returns (width, height)."""
     from PIL import Image, UnidentifiedImageError
 
-    if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise ValueError(f"The file is larger than {MAX_UPLOAD_MB} MB: please use a smaller image.")
+    check_file_size(image_bytes)
     try:
         with Image.open(io.BytesIO(image_bytes)) as im:
             w, h = im.size

@@ -306,3 +306,100 @@ def test_switched_off_circles_in_the_measures():
     lost = 100 * power[0] / power[spec.freqs != 0].sum()
     assert np.isclose(on["energy"] - off["energy"], lost)
     assert fourier.accuracy(spec, k, off=[outside]) == on  # not among the k in use: no change
+
+
+# --------------------------------------------------------------------------- SVG upload
+from epicycles import svg  # noqa: E402
+
+
+def svg_doc(body: str, attrs: str = 'viewBox="0 0 100 100"') -> bytes:
+    return f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}>{body}</svg>'.encode()
+
+
+def test_svg_path_commands_absolute_and_relative():
+    a = svg.parse_path("M10 10 L20 10 H30 V20 Z")
+    b = svg.parse_path("m10 10 l10 0 h10 v10 z")
+    assert len(a) == len(b) == 1 and a[0][1] and b[0][1]
+    assert np.allclose(a[0][0], b[0][0])
+    assert np.allclose(a[0][0][-1], [30, 20])
+    # implicit line-tos after a move-to, and compact numbers
+    (p, closed), = svg.parse_path("M0,0 10,0 10-10.5e0")
+    assert not closed and np.allclose(p, [[0, 0], [10, 0], [10, -10.5]])
+
+
+def test_svg_curves_follow_exact_geometry():
+    # two arcs make a circle of radius 10 round (10, 0)
+    (p, _), = svg.parse_path("M0 0 A10 10 0 0 1 20 0 A10 10 0 0 1 0 0 Z")
+    assert np.allclose(np.hypot(p[:, 0] - 10, p[:, 1]), 10)
+    # compact arc flags ("0 01" written "001") parse the same
+    (q, _), = svg.parse_path("M0 0a10 10 0 0120 0")
+    assert np.allclose(q[-1], [20, 0]) and q[:, 1].min() < -9.9  # sweep 1 goes through y = -10
+    # cubic: ends exactly at its end point; quadratic midpoint is the textbook value
+    (c, _), = svg.parse_path("M0 0 C0 10 10 10 10 0")
+    assert np.allclose(c[-1], [10, 0]) and np.isclose(c[:, 1].max(), 7.5, atol=0.01)
+    (qd, _), = svg.parse_path("M0 0 Q5 10 10 0")
+    assert np.isclose(qd[:, 1].max(), 5.0, atol=0.01)
+    # S reflects the previous control point: a symmetric S-curve
+    (s, _), = svg.parse_path("M0 0 C0 10 10 10 10 0 S20 -10 20 0")
+    assert np.isclose(s[:, 1].min(), -7.5, atol=0.01)
+
+
+def test_svg_shapes_and_transforms():
+    doc = svg_doc('<g transform="translate(50 0)"><rect x="0" y="0" width="10" height="20" '
+                  'transform="scale(2)"/></g><circle cx="0" cy="0" r="5" transform="rotate(90 10 0)"/>')
+    shapes = svg.read_svg(doc)
+    rect = shapes[0][0][0][0]
+    assert np.allclose(rect.min(axis=0), [50, 0]) and np.allclose(rect.max(axis=0), [70, 40])
+    circle_pts = shapes[1][0][0][0]
+    assert np.allclose(circle_pts.mean(axis=0), [10, -10], atol=1e-9)  # (0,0) turned 90° round (10,0)
+    assert np.allclose(np.hypot(*(circle_pts - [10, -10]).T), 5)
+
+
+def test_svg_hidden_transparent_and_white_shapes():
+    doc = svg_doc('<rect width="100" height="100" fill="#ffffff00"/>'  # transparent background
+                  '<rect width="100" height="100" fill="white"/>'  # white page
+                  '<rect x="5" y="5" width="9" height="9" style="display:none"/>'
+                  '<defs><circle r="40"/></defs>'
+                  '<g fill="none" stroke="black"><path d="M0 0 L50 50"/></g>'
+                  '<circle cx="50" cy="50" r="20" fill="#123456"/>')
+    shapes = svg.read_svg(doc)
+    assert [(f, s) for _, f, s in shapes] == [(False, True), (True, False)]  # the line, the circle
+    raw, _ = svg.svg_outline(doc, "fill")  # just the circle
+    spec = fourier.transform(fourier.prepare(raw))
+    assert abs(spec.freqs[0]) == 1 and fourier.accuracy(spec, 1)["iou"] > 98
+
+
+def test_svg_fill_merges_overlaps_and_paths_keep_lines():
+    doc = svg_doc('<rect x="10" y="10" width="40" height="40"/><rect x="30" y="30" width="40" height="40"/>')
+    raw, preview = svg.svg_outline(doc, "fill")
+    pts = fourier.prepare(raw)
+    assert preview.shape == (600, 600, 3)
+    # the union is one L-free octagon-like outline: 8 corners, no bridges needed
+    assert len(fourier.transform(pts).coeffs) == fourier.N_SAMPLES
+    lines = svg_doc('<g fill="none" stroke="black"><path d="M10 10 L90 10"/><path d="M10 50 L90 50"/></g>')
+    with pytest.raises(ValueError, match="Paths as drawn"):
+        svg.svg_outline(lines, "fill")
+    raw, _ = svg.svg_outline(lines, "paths")
+    steps = np.hypot(*np.diff(np.vstack([raw, raw[:1]]), axis=0).T)
+    gap = raw[:, 1].max() - raw[:, 1].min()
+    assert steps.max() <= gap + 1e-6  # the straight bridge down, not a diagonal from end to start
+
+
+def test_svg_matches_circle_precisely():
+    doc = svg_doc('<circle cx="50" cy="50" r="40"/>')
+    for mode in ("fill", "paths"):
+        raw, _ = svg.svg_outline(doc, mode)
+        spec = fourier.transform(fourier.prepare(raw))
+        assert abs(spec.freqs[0]) == 1  # SVG's y points down, so its circles turn the other way
+        assert fourier.accuracy(spec, 1)["mean_dev"] < (0.05 if mode == "paths" else 0.2)
+
+
+def test_svg_refuses_bad_files():
+    with pytest.raises(ValueError):
+        svg.read_svg(b"<svg><path d='M0 0 L")
+    with pytest.raises(ValueError, match="entity"):
+        svg.read_svg(b'<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>')
+    with pytest.raises(ValueError, match="No shapes"):
+        svg.read_svg(svg_doc("<text>hello</text>"))
+    with pytest.raises(ValueError, match="MB"):
+        svg.read_svg(b" " * (outline.MAX_UPLOAD_MB * 1024 * 1024 + 1))

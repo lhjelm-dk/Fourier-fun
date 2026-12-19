@@ -20,6 +20,10 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path), with a preview of the extracted outline;
   up to 15 MB and 40 megapixels, 8- or 16-bit
+- Upload an SVG for an exact outline: **Filled shape** (filled shapes merged, outer border traced;
+  logos, silhouettes, maps) or **Paths as drawn** (the lines themselves; line drawings). Reads paths
+  with curves and arcs, polygons, polylines, lines, rectangles, circles and ellipses, with transforms;
+  transparent, hidden and white-filled shapes are left out; text, images and `<use>` copies are ignored
 - Draw your own figure on a pad (separate strokes are joined by short bridges, not end to start)
 - 1–2000 circles (default 300; outlines have 4096 points), chained by size (default) or by frequency
 - Progressive mode (default on): adds 1, 5 (default), 10 or 20 circles after each full drawing
@@ -43,7 +47,7 @@ app.py                  the Streamlit page
 run.ps1                 starts the app (creates .venv on first run)
 requirements.txt
 .streamlit/config.toml  dark theme
-epicycles/              the code
+epicycles/              the code (svg.py reads uploaded SVG files)
   fourier.py              resampling, smoothing, transform, reconstruction, accuracy measures
   outline.py              image -> outline (silhouette, edges); joins parts into one closed path
   shapes.py               the 33 preset figures
