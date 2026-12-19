@@ -16,6 +16,15 @@ from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
 st.set_page_config(page_title="Fourier epicycle drawing", page_icon=":material/all_inclusive:", layout="wide")
+st.html("""<style>
+/* tabs as filled buttons: dark grey, gold when selected */
+.stTabs [role="tablist"] { gap: 6px; }
+.stTabs [data-testid="stTab"] { background: #1f1f26; border-radius: 8px 8px 0 0; padding: 6px 14px; }
+.stTabs [data-testid="stTab"]:hover { background: #2c2c36; }
+.stTabs [data-testid="stTab"][aria-selected="true"] { background: #ffd166; }
+.stTabs [data-testid="stTab"][aria-selected="true"] p { color: #0b0b0d; font-weight: 600; }
+.stTabs .react-aria-SelectionIndicator { display: none; }
+</style>""")
 
 TABLE_KS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000)
 GIF_STAGE_OPTIONS = (1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500, 750,
