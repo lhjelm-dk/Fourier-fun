@@ -468,3 +468,73 @@ def test_geojson_refuses_bad_files():
         geojson.read_geojson(geo({"type": "Point", "coordinates": [1, 2]}))
     with pytest.raises(ValueError, match="Bad coordinates"):
         geojson.read_geojson(geo({"type": "Polygon", "coordinates": [[1, 2, 3]]}))
+
+
+# --------------------------------------------------------------------------- one continuous line
+from epicycles import one_line  # noqa: E402
+
+
+def drawing_of(*draw) -> np.ndarray:
+    """A white 300 x 300 picture with black lines 4 pixels thick."""
+    import cv2
+    img = np.full((300, 300), 255, np.uint8)
+    for f in draw:
+        f(img)
+    return img
+
+
+def test_one_line_traces_the_middle_of_drawn_lines_once():
+    import cv2
+    img = drawing_of(lambda im: cv2.line(im, (40, 100), (260, 100), 0, 4),
+                     lambda im: cv2.line(im, (40, 200), (260, 200), 0, 4))
+    res = one_line.one_line(img, 5)
+    assert res.kind == "line art" and len(res.strokes) == 2
+    for s in res.strokes:  # each line once, along its middle (not its two edges)
+        assert np.ptp(s[:, 1]) < 3 and min(abs(s[:, 1].mean() - 100), abs(s[:, 1].mean() - 200)) < 1.5
+    assert 400 < res.drawn < 460  # two lines of about 220 pixels
+    # the pen jumps straight down between the near ends: 100 there, 100 back, never diagonally
+    assert res.travel < 2 * 100 + 10
+
+
+def test_one_line_edges_of_a_photo():
+    import cv2
+    rng = np.random.default_rng(0)
+    img = (120 + 60 * np.mgrid[0:400, 0:500][1] / 500).astype(np.float32)  # shaded background
+    cv2.circle(img, (180, 200), 90, 40, -1)
+    cv2.rectangle(img, (300, 120), (440, 300), 220, -1)
+    img = np.clip(cv2.GaussianBlur(img, (0, 0), 2) + rng.normal(0, 4, img.shape), 0, 255).astype(np.uint8)
+    res = one_line.one_line(img, 5)
+    assert res.kind == "photo" and len(res.strokes) == 2  # the circle and the rectangle, nothing else
+    assert abs(res.drawn - (2 * np.pi * 90 + 2 * (140 + 180))) < 40
+
+
+def test_one_line_order_keeps_jumps_short():
+    # ten short strokes on a line, shuffled and some reversed: the best tour is about 2 x 900
+    rng = np.random.default_rng(1)
+    strokes = [np.array([[100.0 * i, 0.0], [100.0 * i + 50, 0.0]]) for i in range(10)]
+    shuffled = [s[::-1] if rng.random() < 0.5 else s for s in (strokes[i] for i in rng.permutation(10))]
+    tour = one_line.order_strokes(shuffled)
+    travel = sum(np.hypot(*(b[0] - a[-1])) for a, b in zip(tour, tour[1:] + tour[:1]))
+    assert travel <= 2 * 950 + 1e-6
+    assert sorted(round(s[:, 0].min()) for s in tour) == [100 * i for i in range(10)]  # all strokes kept
+
+
+def test_one_line_detail_adds_strokes_and_blank_picture_is_refused():
+    gray = outline.load_gray((Path(__file__).resolve().parents[1] / "source_images/geology.jpeg").read_bytes()) \
+        if (Path(__file__).resolve().parents[1] / "source_images/geology.jpeg").exists() else None
+    if gray is not None:  # source pictures are not in the repository
+        low, high = one_line.one_line(gray, 2), one_line.one_line(gray, 9)
+        assert len(high.strokes) > len(low.strokes)
+    with pytest.raises(ValueError, match="No clear edges"):
+        one_line.one_line(np.full((200, 200), 200, np.uint8), 5)
+
+
+def test_one_line_outline_feeds_the_transform():
+    import cv2
+    img = drawing_of(lambda im: cv2.circle(im, (150, 150), 80, 0, 3),
+                     lambda im: cv2.line(im, (60, 270), (240, 270), 0, 3))
+    raw, res = one_line.outline(img, 5)
+    pts = fourier.prepare(raw)
+    assert pts.shape == (fourier.N_SAMPLES, 2) and np.isfinite(pts).all()
+    assert raw[:, 1].max() <= 0  # y flipped to point up
+    assert one_line.preview(img, res).shape == (300, 300, 3)

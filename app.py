@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from epicycles import fourier, geojson, outline, shapes, svg
+from epicycles import fourier, geojson, one_line, outline, shapes, svg
 from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
@@ -58,16 +58,23 @@ def vector_points(data: bytes, kind: str, mode: str, smoothing: float) -> tuple[
 
 @st.cache_data(show_spinner=False, max_entries=20)
 def upload_points(data: bytes, mode: str, threshold: int | None, invert: bool, low: int, high: int,
-                  smoothing: float) -> tuple[np.ndarray, np.ndarray, int | None]:
+                  smoothing: float, detail: int = 5) -> tuple[np.ndarray, np.ndarray, str]:
+    """Outline, preview and a short note for the preview caption."""
     gray = outline.load_gray(data)
-    used = None
+    note = ""
     if mode == "Silhouette":
         mask, used = outline.silhouette_mask(gray, threshold, invert)
         raw = outline.largest_outline(mask)
-    else:
+        note = f" (threshold {used})"
+    elif mode == "Edges":
         raw = outline.edges_to_outline(outline.edge_mask(gray, low, high))
-    preview = outline.outline_preview(gray, raw)
-    return fourier.prepare(raw, smoothing), preview, used
+    else:
+        raw, res = one_line.outline(gray, detail)
+        share = 100 * res.travel / (res.drawn + res.travel)
+        note = (f": {len(res.strokes)} strokes ({'centre lines of a drawing' if res.kind == 'line art' else 'edges of a photo'})"
+                f". Red: the pen's jumps between strokes, {share:.0f} % of the line")
+        return fourier.prepare(raw, smoothing), one_line.preview(gray, res), note
+    return fourier.prepare(raw, smoothing), outline.outline_preview(gray, raw), note
 
 
 def drawing_points(strokes: list, aspect: float, smoothing: float) -> np.ndarray:
@@ -133,7 +140,7 @@ with st.sidebar:
         name = upload.name.lower() if upload is not None else ""
         vector = "svg" if name.endswith(".svg") else "geojson" if name.endswith((".geojson", ".json")) else None
         is_svg = vector is not None
-        threshold, invert, low, high = None, False, 50, 150
+        threshold, invert, low, high, detail = None, False, 50, 150, 5
         if is_svg:
             mode = st.segmented_control(
                 "Outline from", ["Filled shape", "Paths as drawn"], default="Filled shape", required=True,
@@ -143,21 +150,29 @@ with st.sidebar:
                 "including inner borders and map lines such as rivers. Separate parts are joined by "
                 "connecting lines that the circles must draw too.")
         else:
-            mode = st.segmented_control("Outline from", ["Silhouette", "Edges"], default="Silhouette",
+            mode = st.segmented_control("Outline from", ["Silhouette", "Edges", "One line"], default="Silhouette",
                                         required=True,
                                         help="Silhouette: the largest dark shape on a light background. "
                                         "Edges: all edges found, joined into one path by connecting lines "
-                                        "that the circles must draw too.")
+                                        "that the circles must draw too. One line: the picture as a "
+                                        "one-line drawing, the pen never lifting; it jumps between strokes "
+                                        "with short straight lines.")
             if mode == "Silhouette":
                 auto = st.toggle("Automatic threshold", value=True)
                 if not auto:
                     threshold = st.slider("Threshold", 0, 255, 128,
                                           help="Pixels darker than this count as the object.")
                 invert = st.toggle("Invert (light object on dark background)", value=False)
-            else:
+            elif mode == "Edges":
                 low, high = st.slider("Edge thresholds", 0, 400, (50, 150),
                                       help="Lower values find more (and fainter) edges.")
-        smoothing = st.slider("Smoothing", 0.0, 3.0, 0.0 if is_svg else 0.3, 0.1, key=f"smooth_up_{is_svg}",
+            else:
+                detail = st.slider("Detail", 1, 10, 5,
+                                   help="Low: a few long, clean strokes (fine with 300 circles). High: more "
+                                   "features and small strokes (best with 1000–2000 circles). Drawings are "
+                                   "traced along the middle of their lines, photos along their edges.")
+        smooth_default = 0.0 if is_svg else 0.1 if mode == "One line" else 0.3
+        smoothing = st.slider("Smoothing", 0.0, 3.0, smooth_default, 0.1, key=f"smooth_up_{is_svg}_{mode}",
                               help="Removes pixel jaggedness before the transform (% of outline length). "
                               "SVG outlines are exact, so they need none.")
     else:
@@ -243,16 +258,15 @@ elif source == "Upload":
             st.error(str(err), icon=":material/error:")
     else:
         try:
-            points, preview, used = upload_points(upload.getvalue(), mode, threshold, invert, low, high,
-                                                  smoothing)
+            points, preview, note = upload_points(upload.getvalue(), mode, threshold, invert, low, high,
+                                                  smoothing, detail)
             with st.expander("Extracted outline", expanded=True, icon=":material/image:"):
                 if mode == "Edges":
                     st.caption("Separate edges are joined by connecting lines walked out and back. "
                                "The circles draw these too, which can affect the reconstruction.")
                 c1, c2 = st.columns(2)
                 c1.image(upload.getvalue(), caption="Your picture", width="stretch")
-                c2.image(preview, caption="Outline the circles will draw" +
-                         (f" (threshold {used})" if used is not None else ""), width="stretch")
+                c2.image(preview, caption="Outline the circles will draw" + note, width="stretch")
         except ValueError as err:
             st.error(str(err), icon=":material/error:")
 else:

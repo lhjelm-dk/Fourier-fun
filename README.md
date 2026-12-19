@@ -18,7 +18,10 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
   J. Fourier and a puzzled geologist) and 7 Christmas figures, among them a sleigh with reindeer
   (snow, red/green/gold line, a snow burst on entry)
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
-  **Edges** (all edges joined into one path), with a preview of the extracted outline;
+  **Edges** (all edges joined into one path) or **One line** (the picture as a one-line drawing:
+  drawings traced along the middle of their lines, photos along their edges, the strokes ordered
+  so the pen's jumps between them stay short; a Detail slider from 1 to 10), with a preview of
+  the extracted outline;
   up to 15 MB and 40 megapixels, 8- or 16-bit
 - Upload an SVG for an exact outline: **Filled shape** (filled shapes merged, outer border traced;
   logos, silhouettes, maps) or **Paths as drawn** (the lines themselves; line drawings). Reads paths
