@@ -16,7 +16,8 @@ Or run it by hand: `.venv\Scripts\streamlit run app.py`.
 
 - 26 standard figures (including two maps of Denmark, Greenland, the Faroe Islands, Norway,
   J. Fourier and a puzzled geologist) and 7 Christmas figures, among them a sleigh with reindeer
-  (snow, red/green/gold line, a snow burst on entry)
+  (snow, red/green/gold line, a snow burst on entry); the Christmas source only appears from
+  1 December to 6 January, Danish time
 - Upload a picture: **Silhouette** (largest dark shape, automatic or manual threshold, invert) or
   **Edges** (all edges joined into one path) or **One line** (the picture as a one-line drawing:
   drawings traced along the middle of their lines, photos along their edges, the strokes ordered

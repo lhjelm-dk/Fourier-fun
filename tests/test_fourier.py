@@ -538,3 +538,20 @@ def test_one_line_outline_feeds_the_transform():
     assert pts.shape == (fourier.N_SAMPLES, 2) and np.isfinite(pts).all()
     assert raw[:, 1].max() <= 0  # y flipped to point up
     assert one_line.preview(img, res).shape == (300, 300, 3)
+
+
+# --------------------------------------------------------------------------- Christmas season
+@pytest.mark.parametrize("when, expected", [
+    ("2026-11-30T22:59:00+00:00", False),  # 23:59 on 30 Nov in Denmark
+    ("2026-11-30T23:00:00+00:00", True),   # midnight 1 Dec in Denmark (still 30 Nov in UTC)
+    ("2026-12-20T12:00:00+00:00", True),
+    ("2027-01-06T22:59:00+00:00", True),   # 23:59 on 6 Jan in Denmark
+    ("2027-01-06T23:00:00+00:00", False),  # 7 Jan in Denmark
+    ("2026-07-01T12:00:00+00:00", False),
+])
+def test_christmas_season_follows_danish_time(when, expected):
+    from datetime import datetime
+
+    from epicycles.season import is_christmas_season
+
+    assert is_christmas_season(datetime.fromisoformat(when)) is expected

@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from epicycles import fourier, geojson, one_line, outline, shapes, svg
+from epicycles.season import is_christmas_season
 from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
 
@@ -33,7 +34,8 @@ GIF_STAGE_DEFAULT = (1, 3, 5, 10, 20, 100, 500)
 # slider stops: every value up to 30, then coarser steps up to 2000
 K_OPTIONS = (list(range(1, 31)) + list(range(35, 101, 5)) + list(range(110, 301, 10))
              + list(range(325, 1001, 25)) + list(range(1050, 2001, 50)))
-SOURCES = ["Figures", "Christmas", "Upload", "Draw"]
+# the Christmas source is only offered from 1 December to 6 January (Danish time)
+SOURCES = ["Figures", "Christmas", "Upload", "Draw"] if is_christmas_season() else ["Figures", "Upload", "Draw"]
 SOURCE_ICONS = {
     "Figures": ":material/category:",
     "Christmas": ":material/park:",
@@ -111,6 +113,8 @@ def store_drawing():
 # --------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("Figure", divider="gray")
+    if st.session_state.get("source", "Figures") not in SOURCES:  # Christmas left open after 6 January
+        del st.session_state["source"]  # back to the default, Figures
     source = st.segmented_control(
         "Source", SOURCES, default="Figures", required=True, key="source",
         format_func=lambda s: f"{SOURCE_ICONS[s]} {s}",
