@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from epicycles import fourier, geojson, one_line, outline, shapes, svg
+from epicycles import fourier, geojson, one_line, outline, shapes, svg, xy
 from epicycles.season import is_christmas_season
 from epicycles.components import drawing_pad, epicycle_canvas
 from epicycles.gif_export import gif_stages, gif_timing, render_gif, render_mp4, video_timing
@@ -89,18 +89,28 @@ def spectrum(points: np.ndarray) -> fourier.Spectrum:
 
 
 @st.cache_data(show_spinner=False, max_entries=30)
-def accuracy_rows(points: np.ndarray, ks: tuple[int, ...], off: tuple[int, ...] = ()) -> pd.DataFrame:
-    spec = fourier.transform(points)
-    rows = [{"Circles": k, **fourier.accuracy(spec, k, off=off)} for k in ks]
+def xy_spectrum(points: np.ndarray) -> xy.XYSpectrum:
+    return xy.transform(points)
+
+
+@st.cache_data(show_spinner=False, max_entries=30)
+def accuracy_rows(points: np.ndarray, ks: tuple[int, ...], off: tuple = (), separate: bool = False) -> pd.DataFrame:
+    method = xy if separate else fourier
+    spec = method.transform(points)
+    rows = [{"Steps (N)" if separate else "Circles": k, **method.accuracy(spec, k, off=off)} for k in ks]
     return pd.DataFrame(rows)
 
 
-def make_gif(spec: fourier.Spectrum, k: int, settings: dict) -> bytes:
+def make_gif(spec: fourier.Spectrum | xy.XYSpectrum, k: int, settings: dict) -> bytes:
     # settings is a snapshot taken during the run: this runs on another thread after it
+    if isinstance(spec, xy.XYSpectrum):
+        return render_gif(None, None, spec.target, k, xy=spec, **settings)
     return render_gif(spec.coeffs, spec.freqs, spec.target, k, **settings)
 
 
-def make_mp4(spec: fourier.Spectrum, k: int, settings: dict) -> bytes:
+def make_mp4(spec: fourier.Spectrum | xy.XYSpectrum, k: int, settings: dict) -> bytes:
+    if isinstance(spec, xy.XYSpectrum):
+        return render_mp4(None, None, spec.target, k, xy=spec, **settings)
     return render_mp4(spec.coeffs, spec.freqs, spec.target, k, **settings)
 
 
@@ -185,18 +195,28 @@ with st.sidebar:
                               help="Removes hand wobble before the transform (% of outline length).")
 
     st.header("Epicycles", divider="gray")
-    k = st.select_slider("Number of circles", K_OPTIONS, value=300, key="k",
-                         help="Up to 2000. Steps get coarser above 30 circles.")
+    separate = st.segmented_control(
+        "Circle method", ["one", "xy"], default="one", required=True, key="method",
+        format_func=lambda m: "One chain" if m == "one" else "Separate X and Y",
+        help="One chain: the tip of a single chain is the pen. Separate X and Y: one chain sets the pen's "
+        "sideways position, another its height. Both can draw the same curve.",
+    ) == "xy"
+    unit = "steps" if separate else "circles"
+    k = st.select_slider("Number of steps (N)" if separate else "Number of circles", K_OPTIONS, value=300, key="k",
+                         help="Up to 2000. Each step is one circle for X and one for Y; steps 1 to N are used."
+                         if separate else "Up to 2000. Steps get coarser above 30 circles.")
+    if separate:
+        st.caption(f"N = {k}: {k} + {k} circles")
     order = st.segmented_control(
-        "Chain order", ["size", "frequency"], default="size", required=True,
+        "Chain order", ["size", "frequency"], default="size", required=True, disabled=separate,
         format_func=lambda o: "By size" if o == "size" else "By frequency",
         help="Always the largest circles are used. This only changes the order they are chained in: "
         "biggest first, or slowest-turning first.",
     )
     progressive = st.toggle("Progressive mode", value=True,
-                            help="Start with few circles and add more after every full drawing.")
-    step = st.segmented_control("Circles added per cycle", [1, 5, 10, 20], default=5, required=True,
-                                disabled=not progressive)
+                            help=f"Start with few {unit} and add more after every full drawing.")
+    step = st.segmented_control(f"{unit.capitalize()} added per cycle", [1, 5, 10, 20], default=5, required=True,
+                                key="step", disabled=not progressive)
     speed = st.slider("Drawing speed", 1, 10, 5, help="5 = one full drawing in about 6 seconds.")
 
     st.header("Display", divider="gray")
@@ -204,7 +224,7 @@ with st.sidebar:
     opacity = st.slider("Outline opacity", 0, 100, 50, 5, format="%d%%", disabled=not show_outline)
     show_circles = st.toggle("Show circles", value=True)
     show_arrows = st.toggle("Show radius lines", value=True)
-    follow = st.toggle("Follow the pen tip (zoom)", value=False)
+    follow = st.toggle("Follow the pen tip (zoom)", value=False, disabled=separate) and not separate
     zoom = st.slider("Zoom", 2, 20, 6, disabled=not follow)
     snow = st.toggle("Snow", value=True) if christmas else False
 
@@ -240,6 +260,14 @@ with st.expander("The mathematics behind the circles", icon=":material/function:
         "several parts (islands, letters, separate strokes) are joined into one closed path by short "
         "connecting lines walked out and back; the circles draw these too, so they cost extra circles "
         "and show as thin spurs at low counts."
+    )
+    st.markdown("**Separate X and Y** treats the two coordinates as two ordinary Fourier series:")
+    st.latex(r"x(t) = a_0 + \sum_{k=1}^{N} a_k \cos(2\pi k t) + b_k \sin(2\pi k t)")
+    st.latex(r"y(t) = c_0 + \sum_{k=1}^{N} c_k \cos(2\pi k t) + d_k \sin(2\pi k t)")
+    st.markdown(
+        "Each step $k$ is one circle per coordinate, with radius $\\sqrt{a_k^2 + b_k^2}$ for $x$ and "
+        "$\\sqrt{c_k^2 + d_k^2}$ for $y$. The $2N$ circles draw the same curve as a single chain with "
+        "every frequency from $-N$ to $N$."
     )
 
 # ---- get the outline
@@ -287,40 +315,57 @@ else:
 if points is None:
     st.stop()
 
-spec = spectrum(points)
+spec = xy_spectrum(points) if separate else spectrum(points)
 figure_id = f"{source}|{figure}|{hash(points.tobytes())}"
 anim = st.container()  # the animation goes here, above the on/off control it depends on
 
 # ---- circles switched off
 with st.expander("Switch circles off", icon=":material/tune:"):
-    radius = {int(f): float(abs(c)) for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES],
-                                                      spec.coeffs[: fourier.MAX_EPICYCLES])}
+    if separate:
+        # the 2000 largest of both chains, by (coordinate, step)
+        both = {(axis, i + 1): float(r) for axis, coeffs in (("x", spec.x), ("y", spec.y))
+                for i, r in enumerate(np.abs(coeffs[: fourier.MAX_EPICYCLES]))}
+        radius = dict(sorted(both.items(), key=lambda item: -item[1])[: fourier.MAX_EPICYCLES])
+    else:
+        radius = {int(f): float(abs(c)) for f, c in zip(spec.freqs[: fourier.MAX_EPICYCLES],
+                                                        spec.coeffs[: fourier.MAX_EPICYCLES])}
     off = st.multiselect(
-        "Circles switched off", list(radius), key=f"off_{figure_id}",
-        format_func=lambda f: f"{f:+d} turns, radius {radius[f]:.4f}",
+        "Circles switched off", list(radius), key=f"off_{'xy_' if separate else ''}{figure_id}",
+        format_func=lambda f: (f"{f[0].upper()}, step {f[1]}, radius {radius[f]:.4f}" if separate
+                               else f"{f:+d} turns, radius {radius[f]:.4f}"),
         placeholder="None: every circle is on",
-        help="Listed largest first, by frequency (turns per drawing; negative = clockwise). A switched-off "
-        "circle keeps its place in the chain with radius 0, so you see the figure without that "
+        help="Listed largest first, by "
+        + ("coordinate and step (turns per drawing). " if separate
+           else "frequency (turns per drawing; negative = clockwise). ")
+        + "A switched-off circle keeps its place in the chain with radius 0, so you see the figure without that "
         "frequency. Only circles among the ones in use make a difference.",
     )
     off = tuple(sorted(off))
-    in_use = set(spec.freqs[:k].tolist())
+    in_use = {f for f in radius if f[1] <= k} if separate else set(spec.freqs[:k].tolist())
     if off:
         n_used = sum(f in in_use for f in off)
-        st.caption(f"{n_used} of the {k} circles in use switched off."
-                   + (f" {len(off) - n_used} more are outside the {k} in use." if n_used < len(off) else ""))
-spec_on = fourier.switch_off(spec, off)
+        st.caption(f"{n_used} of the {2 * k if separate else k} circles in use switched off."
+                   + (f" {len(off) - n_used} more are outside the ones in use." if n_used < len(off) else ""))
 
-terms = [[int(f), round(float(c.real), 6), round(float(c.imag), 6)]
-         for f, c in zip(spec_on.freqs[: fourier.MAX_EPICYCLES], spec_on.coeffs[: fourier.MAX_EPICYCLES])]
+if separate:
+    spec_on = xy.switch_off(spec, off)
+    layout = xy.layout(spec_on)
+    terms = [[i + 1, *(round(float(v), 6) for v in (cx.real, cx.imag, cy.real, cy.imag))]
+             for i, (cx, cy) in enumerate(zip(spec_on.x[: fourier.MAX_EPICYCLES], spec_on.y))]
+else:
+    spec_on = fourier.switch_off(spec, off)
+    layout = None
+    terms = [[int(f), round(float(c.real), 6), round(float(c.imag), 6)]
+             for f, c in zip(spec_on.freqs[: fourier.MAX_EPICYCLES], spec_on.coeffs[: fourier.MAX_EPICYCLES])]
 target = points[::2].round(5).tolist()  # 2048 points are plenty for the faint outline
-sig = f"{figure_id}|{off}"
+sig = f"{figure_id}|{off}|{separate}"
 
 # ---- the animation
 with anim:
     epicycle_canvas({
         "sig": sig,
         "terms": terms,
+        "xy": layout,
         "target": target,
         "k": int(k),
         "order": order,
@@ -339,25 +384,26 @@ with anim:
     })
 
 # ---- accuracy for the chosen number of circles
-acc = fourier.accuracy(spec, k, off=off)
-st.subheader(f"Accuracy with {k} circles" + (f", {len(off)} switched off" if off else ""))
+acc = (xy if separate else fourier).accuracy(spec, k, off=off)
+st.subheader((f"Accuracy with N = {k} ({k} + {k} circles)" if separate else f"Accuracy with {k} circles") + (f", {len(off)} switched off" if off else ""))
 with st.container(horizontal=True):
     for key in ("mean_dev", "hausdorff", "energy", "iou"):
         st.metric(fourier.METRIC_LABELS[key], f"{acc[key]:.2f} %", help=fourier.METRIC_HELP[key],
                   border=True)
 
 tab_table, tab_curve, tab_spec, tab_gif = st.tabs(
-    ["Comparison table", "Accuracy vs circles", "Circle sizes", "Export GIF / MP4"]
+    ["Comparison table", f"Accuracy vs {unit}", "Circle sizes", "Export GIF / MP4"]
 )
 
 with tab_table:
     ks = tuple(sorted(set(TABLE_KS) | {int(k)}))
-    table = accuracy_rows(points, ks, off)
-    table.insert(1, "Current", table["Circles"] == k)
+    table = accuracy_rows(points, ks, off, separate)
+    count = table.columns[0]  # "Circles" or "Steps (N)"
+    table.insert(1, "Current", table[count] == k)
     st.dataframe(
         table, hide_index=True,
         column_config={
-            "Circles": st.column_config.NumberColumn("Circles"),
+            count: st.column_config.NumberColumn(count),
             "Current": st.column_config.CheckboxColumn("Your setting"),
             "mean_dev": st.column_config.NumberColumn(fourier.METRIC_LABELS["mean_dev"], format="%.2f %%",
                                                       help=fourier.METRIC_HELP["mean_dev"]),
@@ -377,16 +423,16 @@ with tab_table:
 with tab_curve:
     curve_ks = tuple(sorted(set(np.unique(np.round(np.logspace(0, np.log10(fourier.MAX_EPICYCLES), 40)).astype(int)).tolist())
                             | {int(k)}))
-    curve = accuracy_rows(points, curve_ks, off).rename(columns=fourier.METRIC_LABELS)
+    curve = accuracy_rows(points, curve_ks, off, separate).rename(columns=fourier.METRIC_LABELS)
     st.echarts_chart(
         {
             "legend": {},
             "tooltip": {"trigger": "axis", "valueFormatter": "%.2f%%"},
             "dataset": {"source": curve},
-            "xAxis": {"type": "log", "name": "Circles", "min": 1, "max": fourier.MAX_EPICYCLES},
+            "xAxis": {"type": "log", "name": count, "min": 1, "max": fourier.MAX_EPICYCLES},
             "yAxis": {"type": "value", "name": "%", "min": 0, "max": 100},
             "series": [
-                {"type": "line", "showSymbol": False, "encode": {"x": "Circles", "y": label},
+                {"type": "line", "showSymbol": False, "encode": {"x": count, "y": label},
                  "name": label,
                  **({"markLine": {"symbol": "none", "data": [{"xAxis": int(k), "name": "Your setting"}]}}
                     if i == 0 else {})}
@@ -394,47 +440,75 @@ with tab_curve:
             ],
         },
         height=380, key="acc_curve",
-        alt=f"Accuracy improves as circles are added; marked at your setting of {k} circles",
+        alt=f"Accuracy improves as {unit} are added; marked at your setting of {k} {unit}",
     )
 
 with tab_spec:
-    amp = np.abs(spec.coeffs)
-    used_mask = np.zeros(len(amp), bool)
-    used_mask[:k] = True
-    off_mask = np.isin(spec.freqs, list(off))
-    window = np.abs(spec.freqs) <= 60
-    df = pd.DataFrame({"Frequency": spec.freqs[window], "amp": amp[window], "used": used_mask[window],
-                       "off": off_mask[window]})
-    df = df.sort_values("Frequency")
-    df["In use"] = np.where(df["used"] & ~df["off"], df["amp"], np.nan)
-    df["Not in use"] = np.where(df["used"] | df["off"], np.nan, df["amp"])
-    df["Switched off"] = np.where(df["off"], df["amp"], np.nan)
-    df["Frequency"] = df["Frequency"].astype(str)
-    st.echarts_chart(
-        {
-            "legend": {},
-            "tooltip": {"trigger": "axis", "valueFormatter": "%.4f"},
-            "dataset": {"source": df[["Frequency", "In use", "Not in use", "Switched off"]]},
-            "xAxis": {"type": "category", "name": "Turns per drawing"},
-            "yAxis": {"type": "value", "name": "Radius"},
-            "series": [
-                {"type": "bar", "stack": "a", "name": "In use", "encode": {"x": "Frequency", "y": "In use"},
-                 "itemStyle": {"color": "#ffd166"}},
-                {"type": "bar", "stack": "a", "name": "Not in use",
-                 "encode": {"x": "Frequency", "y": "Not in use"}, "itemStyle": {"color": "#6b6b78"}},
-                {"type": "bar", "stack": "a", "name": "Switched off",
-                 "encode": {"x": "Frequency", "y": "Switched off"}, "itemStyle": {"color": "#ff4d5e"}},
-            ],
-        },
-        height=360, key="spectrum",
-        alt="Circle radius for each rotation speed; the slow circles are the largest",
-    )
-    st.caption("Circle radius for each rotation speed from −60 to +60 turns per drawing. "
-               "Negative speeds turn clockwise.")
+    if separate:
+        steps = np.arange(1, 61)
+        bars = {"Step": steps.astype(str)}
+        series = []
+        for axis, coeffs, colour in (("x", spec.x, "#6ec8ff"), ("y", spec.y, "#ffd166")):
+            r = np.abs(coeffs[:60])
+            is_off = np.array([(axis, int(n)) in off for n in steps])
+            for name, show, col in ((f"{axis.upper()} in use", (steps <= k) & ~is_off, colour),
+                                    (f"{axis.upper()} not in use", (steps > k) & ~is_off, "#6b6b78"),
+                                    (f"{axis.upper()} switched off", is_off, "#ff4d5e")):
+                if show.any():
+                    bars[name] = np.where(show, r, np.nan)
+                    series.append({"type": "bar", "stack": axis, "name": name,
+                                   "encode": {"x": "Step", "y": name}, "itemStyle": {"color": col}})
+        st.echarts_chart(
+            {
+                "legend": {},
+                "tooltip": {"trigger": "axis", "valueFormatter": "%.4f"},
+                "dataset": {"source": pd.DataFrame(bars)},
+                "xAxis": {"type": "category", "name": "Step"},
+                "yAxis": {"type": "value", "name": "Radius"},
+                "series": series,
+            },
+            height=360, key="spectrum_xy",
+            alt="Circle radius of X and Y for each step; the first steps are the largest",
+        )
+        st.caption("Circle radius of X and Y for steps 1 to 60 (turns per drawing).")
+    else:
+        amp = np.abs(spec.coeffs)
+        used_mask = np.zeros(len(amp), bool)
+        used_mask[:k] = True
+        off_mask = np.isin(spec.freqs, list(off))
+        window = np.abs(spec.freqs) <= 60
+        df = pd.DataFrame({"Frequency": spec.freqs[window], "amp": amp[window], "used": used_mask[window],
+                           "off": off_mask[window]})
+        df = df.sort_values("Frequency")
+        df["In use"] = np.where(df["used"] & ~df["off"], df["amp"], np.nan)
+        df["Not in use"] = np.where(df["used"] | df["off"], np.nan, df["amp"])
+        df["Switched off"] = np.where(df["off"], df["amp"], np.nan)
+        df["Frequency"] = df["Frequency"].astype(str)
+        st.echarts_chart(
+            {
+                "legend": {},
+                "tooltip": {"trigger": "axis", "valueFormatter": "%.4f"},
+                "dataset": {"source": df[["Frequency", "In use", "Not in use", "Switched off"]]},
+                "xAxis": {"type": "category", "name": "Turns per drawing"},
+                "yAxis": {"type": "value", "name": "Radius"},
+                "series": [
+                    {"type": "bar", "stack": "a", "name": "In use", "encode": {"x": "Frequency", "y": "In use"},
+                     "itemStyle": {"color": "#ffd166"}},
+                    {"type": "bar", "stack": "a", "name": "Not in use",
+                     "encode": {"x": "Frequency", "y": "Not in use"}, "itemStyle": {"color": "#6b6b78"}},
+                    {"type": "bar", "stack": "a", "name": "Switched off",
+                     "encode": {"x": "Frequency", "y": "Switched off"}, "itemStyle": {"color": "#ff4d5e"}},
+                ],
+            },
+            height=360, key="spectrum",
+            alt="Circle radius for each rotation speed; the slow circles are the largest",
+        )
+        st.caption("Circle radius for each rotation speed from −60 to +60 turns per drawing. "
+                   "Negative speeds turn clockwise.")
 
 with tab_gif:
     gif_prog = st.toggle("Progressive", value=bool(progressive), key="gif_prog",
-                         help="Draw one full cycle for each number of circles you choose.")
+                         help=f"Draw one full cycle for each number of {unit} you choose.")
     stage_key = f"gif_stages_{k}"
     presets = {
         "Default": sorted(set(GIF_STAGE_DEFAULT) | {int(k)}),
@@ -454,11 +528,11 @@ with tab_gif:
     st.pills("Quick fill", list(presets), key="gif_preset", on_change=use_preset, disabled=not gif_prog,
              help="Fill the stages with a ready-made series; you can still add or remove numbers after.")
     picked = st.multiselect(
-        "Circles per stage", stage_opts, default=presets["Default"],
+        f"{unit.capitalize()} per stage", stage_opts, default=presets["Default"],
         key=stage_key, disabled=not gif_prog, accept_new_options=True,
         placeholder="Pick or type a number, then press Enter",
         help=f"Pick from the list or type any number from 1 to {fourier.MAX_EPICYCLES} and press Enter. "
-             "Each stage draws one full cycle, from fewest to most circles.",
+             "Each stage draws one full cycle, from fewest to most.",
     )
     stages, skipped = set(), []
     for v in picked:
@@ -484,9 +558,9 @@ with tab_gif:
     detail = f"{t_mp4.drawing:.1f} s drawing + {t_mp4.pauses:.1f} s pauses"
     if len(used) > 1:
         st.markdown(f"**{len(used)} stages**: " + ", ".join(str(m) for m in used)
-                    + f" circles. Plays for **{length}** ({detail}).")
+                    + f" {unit}. Plays for **{length}** ({detail}).")
     else:
-        st.markdown(f"One full drawing with **{used[0]} circles**. Plays for **{length}** ({detail}).")
+        st.markdown(f"One full drawing with **{used[0]} {unit}**. Plays for **{length}** ({detail}).")
     st.caption("GIF: 600 × 600 pixels, plays anywhere. MP4: 720 × 720 pixels, H.264 video, much smaller and "
                "smoother; best for LinkedIn and other social media. Many circles or a long duration can "
                "take up to a minute to make.")
@@ -495,7 +569,7 @@ with tab_gif:
                     seconds=float(seconds), stages=used[:-1])
     last = used[-1]
     safe = "".join(ch if ch.isalnum() else "_" for ch in figure.lower()).strip("_")
-    stem = (f"fourier_{safe}_{last}_circles{'_progressive' if len(used) > 1 else ''}"
+    stem = (f"fourier_{safe}_{last}_{'xy_steps' if separate else 'circles'}{'_progressive' if len(used) > 1 else ''}"
             f"{f'_{len(off)}_off' if off else ''}")
     b1, b2, _ = st.columns([1, 1, 1])
     with b1:

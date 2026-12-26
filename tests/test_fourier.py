@@ -555,3 +555,57 @@ def test_christmas_season_follows_danish_time(when, expected):
     from epicycles.season import is_christmas_season
 
     assert is_christmas_season(datetime.fromisoformat(when)) is expected
+
+
+# --------------------------------------------------------------------------- separate X and Y
+from epicycles import xy  # noqa: E402
+
+
+def test_xy_series_draws_the_same_curve_as_all_frequencies_up_to_n():
+    points = fourier.prepare(shapes.heart())
+    spec, series = fourier.transform(points), xy.transform(points)
+    for n in (1, 7, 100):
+        used = np.abs(spec.freqs) <= n
+        single = fourier.Spectrum(np.where(used, spec.coeffs, 0), spec.freqs, points)
+        assert np.allclose(xy.curve(series, n, len(points)), fourier.reconstruct(single, len(points)))
+
+
+def test_xy_coefficients_match_the_formula():
+    t = np.arange(512) / 512
+    points = np.column_stack([0.3 + 0.5 * np.cos(2 * np.pi * t) + 0.2 * np.sin(2 * np.pi * 3 * t),
+                              -0.1 + 0.4 * np.sin(2 * np.pi * 2 * t)])
+    s = xy.transform(points)
+    assert np.allclose(s.centre, (0.3, -0.1))
+    assert np.allclose(s.x[:3], [0.5, 0, -0.2j]) and np.allclose(s.y[:3], [0, -0.4j, 0])
+    assert np.allclose(xy.curve(s, 3, 512), points)
+
+
+def test_xy_chain_tips_give_the_pen_and_stay_clear_of_the_figure():
+    points = fourier.prepare(shapes.ALL["Norway"]())
+    s = xy.transform(points)
+    place = xy.layout(s)
+    left, right, bottom, top = place["box"]
+    curve = xy.curve(s, 40, 4096)
+    for i in range(0, 4096, 256):
+        tops, lefts = xy.chains(s, 40, i / 4096, place)
+        assert np.allclose([tops[-1].real, lefts[-1].imag], curve[i])
+        assert tops.imag.min() > points[:, 1].max() and lefts.real.max() < points[:, 0].min()
+        joints = np.concatenate([tops, lefts])
+        assert left <= joints.real.min() and joints.real.max() <= right
+        assert bottom <= joints.imag.min() and joints.imag.max() <= top
+
+
+def test_xy_accuracy_and_switching_off():
+    s = xy.transform(fourier.prepare(shapes.heart()))
+    few, many = xy.accuracy(s, 3), xy.accuracy(s, 100)
+    assert many["mean_dev"] < few["mean_dev"] and many["energy"] > few["energy"]
+    assert xy.accuracy(s, 3, off=[("y", 9)]) == few  # not in use: no change
+    off = xy.switch_off(s, [("x", 1)])
+    assert off.x[0] == 0 and s.x[0] != 0 and np.array_equal(off.y, s.y)
+    assert xy.accuracy(s, 3, off=[("x", 1)])["energy"] < few["energy"]
+
+
+def test_xy_exports():
+    s = xy.transform(fourier.prepare(shapes.heart()))
+    assert render_gif(None, None, s.target, 5, size=120, seconds=1, stages=[1], xy=s)[:3] == b"GIF"
+    assert render_mp4(None, None, s.target, 5, size=120, seconds=1, xy=s)[4:8] == b"ftyp"

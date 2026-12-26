@@ -123,28 +123,34 @@ def _filled_mask(points: np.ndarray, size: int = IOU_RASTER) -> np.ndarray:
     return mask.astype(bool)
 
 
-def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER, off=()) -> dict[str, float]:
-    """Four ways to say how well k epicycles replicate the outline, with the frequencies in
-    `off` switched off."""
-    target = spec.target
-    recon = reconstruct(switch_off(spec, off), k)
+def curve_measures(target: np.ndarray, recon: np.ndarray, iou_raster: int = IOU_RASTER) -> dict[str, float]:
+    """How far a drawn curve is from the target: the distances and the area overlap, in %."""
     diag = float(np.hypot(*np.ptp(target, axis=0)))
     # thinned point sets keep this fast at 4096 samples (about 2 million distances each way);
     # distances are to the nearest sample, not the curve between samples, hence "approximate"
     d_tr = _nearest(target[::4], recon[::2])
     d_rt = _nearest(recon[::4], target[::2])
-    power = np.abs(spec.coeffs) ** 2
-    nonzero = spec.freqs != 0
-    total = power[nonzero].sum()
-    on = nonzero & ~np.isin(spec.freqs, np.asarray(list(off), dtype=int))
-    used = power[:k][on[:k]].sum()
     m_t, m_r = _filled_mask(target, iou_raster), _filled_mask(recon, iou_raster)
     union = np.logical_or(m_t, m_r).sum()
     return {
         "mean_dev": 100.0 * 0.5 * (d_tr.mean() + d_rt.mean()) / diag,
         "hausdorff": 100.0 * max(d_tr.max(), d_rt.max()) / diag,
-        "energy": 100.0 * used / total if total > 0 else 100.0,
         "iou": 100.0 * np.logical_and(m_t, m_r).sum() / union if union else 100.0,
+    }
+
+
+def accuracy(spec: Spectrum, k: int, iou_raster: int = IOU_RASTER, off=()) -> dict[str, float]:
+    """Four ways to say how well k epicycles replicate the outline, with the frequencies in
+    `off` switched off."""
+    recon = reconstruct(switch_off(spec, off), k)
+    power = np.abs(spec.coeffs) ** 2
+    nonzero = spec.freqs != 0
+    total = power[nonzero].sum()
+    on = nonzero & ~np.isin(spec.freqs, np.asarray(list(off), dtype=int))
+    used = power[:k][on[:k]].sum()
+    return {
+        **curve_measures(spec.target, recon, iou_raster),
+        "energy": 100.0 * used / total if total > 0 else 100.0,
     }
 
 

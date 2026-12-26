@@ -1,6 +1,6 @@
 """Browser-side pieces (Streamlit custom components v2, inline).
 
-epicycle_canvas: animates the chained circles at full frame rate in the browser, so the drawing
+epicycle_canvas: animates the chained circles (one chain, or one each for x and y) at full frame rate in the browser, so the drawing
 stays smooth while Streamlit only sends new settings.
 drawing_pad: a black canvas to draw your own figure; "Use drawing" sends the strokes to Python.
 """
@@ -43,13 +43,39 @@ const GOLD = "#ffd166"
 function activeTerms(s) {
   const k = Math.max(1, Math.min(s.kNow, s.p.terms.length))
   const act = s.p.terms.slice(0, k)
-  if (s.p.order === "frequency") {
+  if (!s.p.xy && s.p.order === "frequency") {
     act.sort((a, b) => (Math.abs(a[0]) - Math.abs(b[0])) || (b[0] - a[0]))
   }
   s.active = act
 }
 
+// separate X and Y: a term is [k, x re, x im, y re, y im]. The x chain sits above the figure and its
+// tip has the pen's x; the y chain sits to the left, turned a quarter, and its tip has the pen's y.
+function xyChains(s, t) {
+  let [ax, ay] = s.p.xy.x, [bx, by] = s.p.xy.y
+  const top = [[ax, ay]], left = [[bx, by]]
+  for (const [k, xr, xi, yr, yi] of s.active) {
+    const c = Math.cos(2 * Math.PI * k * t), sn = Math.sin(2 * Math.PI * k * t)
+    ax += xr * c - xi * sn
+    ay += xr * sn + xi * c
+    bx -= yr * sn + yi * c
+    by += yr * c - yi * sn
+    top.push([ax, ay])
+    left.push([bx, by])
+  }
+  return [top, left]
+}
+
 function tipAt(s, t) {
+  if (s.p.xy) {
+    let x = s.p.xy.x[0], y = s.p.xy.y[1]
+    for (const [k, xr, xi, yr, yi] of s.active) {
+      const c = Math.cos(2 * Math.PI * k * t), sn = Math.sin(2 * Math.PI * k * t)
+      x += xr * c - xi * sn
+      y += yr * c - yi * sn
+    }
+    return [x, y]
+  }
   let x = 0, y = 0
   for (const [f, re, im] of s.active) {
     const a = 2 * Math.PI * f * t
@@ -126,6 +152,33 @@ function drawTrail(ctx, pts, map, xmas, alpha) {
   ctx.globalAlpha = 1
 }
 
+function drawChain(ctx, p, pts, radii, map, scale, circleColour) {
+  if (p.showCircles) {
+    ctx.strokeStyle = circleColour
+    ctx.lineWidth = 1
+    for (let i = 0; i < radii.length; i++) {
+      const r = radii[i] * scale
+      if (r < 0.4) continue
+      const [px, py] = map(pts[i])
+      ctx.beginPath()
+      ctx.arc(px, py, r, 0, 6.283)
+      ctx.stroke()
+    }
+  }
+  if (p.showArrows) {
+    ctx.strokeStyle = "rgba(255,255,255,0.7)"
+    ctx.lineWidth = 1.1
+    drawPath(ctx, pts, map, false)
+  }
+}
+
+function dot(ctx, [x, y], r, colour) {
+  ctx.fillStyle = colour
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, 6.283)
+  ctx.fill()
+}
+
 function frame(s, now) {
   const p = s.p
   const dt = Math.min(0.05, (now - (s.last || now)) / 1000)
@@ -171,7 +224,13 @@ function frame(s, now) {
   const tip = tipAt(s, s.t)
   let scale = Math.min(w, h) / 2 * 0.86
   let cx = w / 2, cy = h / 2
-  if (p.follow) {
+  if (p.xy) {
+    // fit the figure and both chains, leaving a strip at the bottom for the buttons
+    const [l, r, b, top] = p.xy.box
+    scale = Math.min((w - 24) / (r - l), (h - 68) / (top - b))
+    cx = w / 2 - (l + r) / 2 * scale
+    cy = 12 + (h - 68) / 2 + (b + top) / 2 * scale
+  } else if (p.follow) {
     scale *= p.zoom
     cx = w / 2 - tip[0] * scale
     cy = h / 2 + tip[1] * scale
@@ -188,40 +247,42 @@ function frame(s, now) {
   if (s.ghost && s.ghost.length > 1) drawTrail(ctx, s.ghost, map, p.christmas, 0.35)
   drawTrail(ctx, s.trail, map, p.christmas, 1)
 
-  // the chain of circles, tip to tail
-  let x = 0, y = 0
-  const pts = [[0, 0]]
-  for (const [f, re, im] of s.active) {
-    const a = 2 * Math.PI * f * s.t
-    x += re * Math.cos(a) - im * Math.sin(a)
-    y += re * Math.sin(a) + im * Math.cos(a)
-    pts.push([x, y])
-  }
-  if (p.showCircles) {
-    ctx.strokeStyle = "rgba(160,190,255,0.28)"
+  const pen = p.christmas ? "#ff4d5e" : GOLD
+  if (p.xy) {
+    const [top, left] = xyChains(s, s.t)
+    drawChain(ctx, p, top, s.active.map((a) => Math.hypot(a[1], a[2])), map, scale, "rgba(110,200,255,0.6)")
+    drawChain(ctx, p, left, s.active.map((a) => Math.hypot(a[3], a[4])), map, scale, "rgba(255,209,102,0.6)")
+    const xTip = map(top[top.length - 1]), yTip = map(left[left.length - 1]), at = map(tip)
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"
     ctx.lineWidth = 1
-    for (let i = 0; i < s.active.length; i++) {
-      const [re, im] = [s.active[i][1], s.active[i][2]]
-      const r = Math.hypot(re, im) * scale
-      if (r < 0.4) continue
-      const [px, py] = map(pts[i])
-      ctx.beginPath()
-      ctx.arc(px, py, r, 0, 6.283)
-      ctx.stroke()
+    ctx.setLineDash([5, 5])
+    ctx.beginPath()
+    ctx.moveTo(...xTip)
+    ctx.lineTo(...at)
+    ctx.lineTo(...yTip)
+    ctx.stroke()
+    ctx.setLineDash([])
+    dot(ctx, xTip, 3.2, "#6ec8ff")
+    dot(ctx, yTip, 3.2, GOLD)
+    dot(ctx, at, 4, p.christmas ? pen : "#fff")
+    ctx.fillStyle = "rgba(255,255,255,0.85)"
+    ctx.font = "20px serif"
+    ctx.fillText(`N = ${s.kNow}`, 16, 32)
+  } else {
+    // the chain of circles, tip to tail
+    let x = 0, y = 0
+    const pts = [[0, 0]]
+    for (const [f, re, im] of s.active) {
+      const a = 2 * Math.PI * f * s.t
+      x += re * Math.cos(a) - im * Math.sin(a)
+      y += re * Math.sin(a) + im * Math.cos(a)
+      pts.push([x, y])
     }
+    drawChain(ctx, p, pts, s.active.map((a) => Math.hypot(a[1], a[2])), map, scale, "rgba(160,190,255,0.28)")
+    dot(ctx, map(pts[pts.length - 1]), 3.2, pen)
   }
-  if (p.showArrows) {
-    ctx.strokeStyle = "rgba(255,255,255,0.7)"
-    ctx.lineWidth = 1.1
-    drawPath(ctx, pts, map, false)
-  }
-  const [tx, ty] = map(pts[pts.length - 1])
-  ctx.fillStyle = p.christmas ? "#ff4d5e" : GOLD
-  ctx.beginPath()
-  ctx.arc(tx, ty, 3.2, 0, 6.283)
-  ctx.fill()
 
-  s.hud.textContent = `circles ${s.kNow} / ${p.k}   cycle ${Math.floor(s.t * 100)}%`
+  s.hud.textContent = `${p.xy ? "steps" : "circles"} ${s.kNow} / ${p.k}   cycle ${Math.floor(s.t * 100)}%`
   s.raf = requestAnimationFrame((n) => frame(s, n))
 }
 
